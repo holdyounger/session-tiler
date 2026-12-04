@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Session Tiler Demo v2.1 — 零和平铺（稳定 DOM 修复版）</title>
+<style>
+  :root {
+    --bg: #121418; --panel: #1b1e24; --panel2: #22262e; --border: rgba(127,127,127,.28);
+    --text: #e4e6ea; --muted: rgba(228,230,234,.5); --accent: #4f8cff; --green: #4caf50; --amber: #e8a33d;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13.5px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; overflow: hidden; }
+
+  #app { display: flex; flex-direction: column; height: 100vh; }
+  header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  header h1 { margin: 0; font-size: 1.02em; }
+  header .sub { color: var(--muted); font-size: .76em; }
+  button, select { padding: 4px 11px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  button.on { background: rgba(79,140,255,.25); border-color: transparent; }
+  button:hover, select:hover { border-color: var(--accent); }
+  .spacer { flex: 1; }
+  .sum { color: var(--muted); font-size: .76em; }
+
+  /* ---- 零和平铺区：总面积恒定 ---- */
+  #tiles { flex: 1; display: flex; gap: 8px; padding: 10px; min-height: 0; }
+  #tiles.rows { flex-direction: column; }
+  .row { display: flex; gap: 8px; flex: 1; min-height: 0; }
+  .row.hidden { display: none; }
+
+  .pane { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; flex-basis: 0; min-width: 0; transition: flex-grow .55s cubic-bezier(.22,.8,.3,1), border-color .3s; }
+  .pane.focused { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .pane.running .dot { background: var(--green); box-shadow: 0 0 6px var(--green); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 50% { opacity: .4; } }
+  .phead { display: flex; align-items: center; gap: 7px; padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--panel2); }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: rgba(127,127,127,.5); }
+  .pname { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .84em; }
+  .badge { flex: none; font-size: .64em; padding: 1px 6px; border-radius: 4px; background: rgba(79,140,255,.18); color: #9cc0ff; }
+  .badge.work { background: rgba(76,175,80,.18); color: #9fdfa4; }
+  .msgs { flex: 1; overflow: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  .pane.slim .msgs, .pane.slim .pinput { display: none; }
+  .pane.slim .phead { flex: 1; align-items: flex-start; }
+  .pane.slim .pname { white-space: normal; word-break: break-all; font-size: .76em; opacity: .8; }
+  .msg { max-width: 92%; padding: 5px 9px; border-radius: 8px; background: var(--panel2); font-size: .82em; white-space: pre-wrap; word-break: break-word; }
+  .msg.user { align-self: flex-end; background: rgba(79,140,255,.22); }
+  .msg.sys { align-self: center; color: var(--muted); font-size: .7em; background: transparent; padding: 0; }
+  .pinput { display: flex; gap: 5px; padding: 7px 9px; border-top: 1px solid var(--border); }
+  .pinput input { flex: 1; min-width: 0; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: inherit; font: inherit; }
+  .pinput input:focus { outline: none; border-color: var(--accent); }
+  .pinput button { padding: 3px 9px; font-size: .82em; }
+
+  /* ---- HUD ---- */
+  #hud { position: fixed; right: 14px; bottom: 14px; z-index: 60; width: 286px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: rgba(23,26,31,.96); box-shadow: 0 10px 28px rgba(0,0,0,.45); font-size: .82em; }
+  #hud .hh { display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px; color: var(--muted); }
+  #hud ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 28vh; overflow: auto; }
+  #hud li { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+  #hud li:hover { background: rgba(127,127,127,.14); }
+  #hud li.working { background: rgba(76,175,80,.12); }
+  #hud li.focused { outline: 1px solid rgba(79,140,255,.55); }
+  #hud .nm { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #hud .sh { color: var(--muted); font-size: .8em; font-variant-numeric: tabular-nums; }
+  #hud .log { margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--border); color: var(--muted); font-size: .92em; max-height: 84px; overflow: auto; }
+  #hud .log div { padding: 1px 0; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Session Tiler Demo v2.1</h1>
+    <span class="sub">零和平铺：总面积恒定，份额随行为自动调整（DOM 稳定修复版）</span>
+    <div class="spacer"></div>
+    <span class="sum" id="sum">Σ 份额 = 100%</span>
+    <button id="autoBtn" class="on">自动布局：开</button>
+    <select id="modeSel">
+      <option value="row">单行平铺（按权重全展开）</option>
+      <option value="rows">双行平铺（上排=高权重，下排=低权重）</option>
+    </select>
+    <button id="sparkBtn">⚡ 后台会话开始工作</button>
+    <button id="stopBtn">⏹ 全部停止</button>
+  </header>
+  <div id="tiles"></div>
+</div>
+
+<aside id="hud">
+  <div class="hh"><span>优先级队列 / 面积份额</span><button id="hudAuto" class="on" style="padding:1px 8px;font-size:.9em">自动:开</button></div>
+  <ol id="queue"></ol>
+  <div class="log" id="log"></div>
+</aside>
+
+<script>
+"use strict";
+/* ================= 模拟数据（8 窗口） ================= */
+let idSeq = 0;
+const mk = (name, opts = {}) => ({
+  id: "s" + (++idSeq), name,
+  running: !!opts.running, pinned: !!opts.pinned,
+  lastMin: opts.lastMin ?? 60,
+  msgs: opts.msgs || [["sys", "会话就绪"]],
+  rendered: 1,
+});
+const sessions = [
+  mk("内存保护引擎崩溃分析"),
+  mk("CI 构建排障", { lastMin: 12 }),
+  mk("白名单需求联调", { lastMin: 25, pinned: true }),
+  mk("网络检测 IP 段改造", { lastMin: 90 }),
+  mk("PHP 探针 CVE 检测", { lastMin: 200 }),
+  mk("技术日报", { lastMin: 400 }),
+  mk("虚拟机批量验证", { lastMin: 600 }),
+  mk("临时记事", { lastMin: 1500 }),
+];
+let focusId = sessions[0].id;
+let auto = true, mode = "row";
+const AGENT_LINES = [
+  "正在读取调用栈帧…", "定位到权限检查触发点", "已生成最小复现补丁",
+  "切换工具集重试编译", "扫描放行分支", "对齐驱动版本门禁",
+  "汇总证据链并写入 Docs/", "跑断言脚本 10/10 通过", "检查 diff，无 EOL 噪音",
+];
+
+/* ================= 评分（与真插件同式） ================= */
+function score(s) {
+  const now = Date.now();
+  let v = 1;
+  if (s.running) v += 100;
+  if (s.id === focusId) v += 80;
+  if (s.pinned) v += 60;
+  if (s.lastTs && now - s.lastTs < 120000) v += 40;
+  v += s.lastMin < 5 ? 20 : s.lastMin < 30 ? 12 : s.lastMin < 120 ? 6 : 0;
+  return v;
+}
+const ranked = () => [...sessions].sort((a, b) => score(b) - score(a));
+const byId = (id) => sessions.find(s => s.id === id);
+const log = (m) => {
+  const el = document.getElementById("log");
+  const d = document.createElement("div"); d.textContent = "› " + m;
+  el.prepend(d); while (el.children.length > 8) el.lastChild.remove();
+};
+
+/* ================= 稳定 DOM：窗格只建一次，之后只就地改样式 ================= */
+const tilesEl = document.getElementById("tiles");
+const rowA = document.createElement("div"); rowA.className = "row";
+const rowB = document.createElement("div"); rowB.className = "row hidden";
+tilesEl.append(rowA, rowB);
+
+const MIN_SHARE = 0.08;
+const paneMap = new Map();
+
+function containsActive(el) {
+  return document.activeElement && el.contains(document.activeElement);
+}
+
+function ensurePane(s) {
+  if (paneMap.has(s.id)) return paneMap.get(s.id);
+  const pane = document.createElement("div"); pane.className = "pane";
+  pane.innerHTML = `<div class="phead"><span class="dot"></span><span class="pname"></span></div>
+    <div class="msgs"></div>
+    <div class="pinput"><input placeholder="输入=聚焦"><button>发送</button></div>`;
+  pane.querySelector(".pname").textContent = s.name;
+  // 只有点击窗格空白区（标题/消息区）才切聚焦；输入框自己管理焦点
+  pane.addEventListener("mousedown", (e) => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
+    setFocus(s.id);
+  });
+  const input = pane.querySelector("input");
+  input.addEventListener("focus", () => { focusId = s.id; s.lastTs = Date.now(); scheduleRelayout(); });
+  input.addEventListener("input", () => { s.lastTs = Date.now(); focusId = s.id; });
+  const send = () => {
+    const t = input.value.trim(); if (!t) return;
+    s.msgs.push(["user", t]); s.lastMin = 0; s.lastTs = Date.now();
+    input.value = "";
+    if (!s.running) { s.running = true; log(`「${s.name}」收到输入开始工作 —— 聚焦窗口保持最大，其余窗口让面积`); }
+    scheduleRelayout();
+  };
+  pane.querySelector("button").onclick = (e) => { e.stopPropagation(); send(); };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+  const rec = { pane, msgsEl: pane.querySelector(".msgs"), lastGrow: -1 };
+  paneMap.set(s.id, rec);
+  return rec;
+}
+
+function setFocus(id, note = true) {
+  if (focusId === id) { scheduleRelayout(); return; }
+  focusId = id;
+  const s = byId(id); if (s) s.lastTs = Date.now();
+  if (note) log(`聚焦「${s.name}」→ 抢占面积，其余窗口按比例收缩（总面积不变）`);
+  scheduleRelayout();
+}
+
+/* ================= 布局引擎：零和 + 就地更新 ================= */
+let relayoutQueued = false;
+function scheduleRelayout() {
+  if (relayoutQueued) return;
+  relayoutQueued = true;
+  requestAnimationFrame(() => { relayoutQueued = false; relayout("raf"); });
+}
+
+function relayout(reason) {
+  const list = ranked();
+
+  // 零和份额：归一 + 保底削峰后再归一，严格 Σ=100%
+  let sum = 0;
+  list.forEach(s => { sum += score(s); });
+  const shares = new Map();
+  list.forEach(s => shares.set(s.id, Math.max(score(s) / sum, MIN_SHARE)));
+  let sum2 = 0; list.forEach(s => sum2 += shares.get(s.id));
+  list.forEach(s => shares.set(s.id, shares.get(s.id) / sum2));
+
+  const groups = mode === "row" ? [[rowA, list]] : [[rowA, list.slice(0, 4)], [rowB, list.slice(4)]];
+  rowB.classList.toggle("hidden", mode !== "rows");
+  tilesEl.classList.toggle("rows", mode === "rows");
+
+  // 换行/排序：若焦点在某窗格内，本轮推迟移动节点（权重仍就地更新）
+  let anyDeferred = false;
+  groups.forEach(([, group]) => group.forEach(s => ensurePane(s)));  // 先建齐，避免 nextPane 解引用 undefined
+  groups.forEach(([container, group]) => {
+    group.forEach((s, i) => {
+      const p = ensurePane(s);
+      const nextPane = group[i + 1] ? paneMap.get(group[i + 1].id).pane : null;
+      const needMove = p.pane.parentNode !== container || p.pane.nextElementSibling !== nextPane;
+      if (needMove) {
+        if (containsActive(p.pane)) { anyDeferred = true; }
+        else container.insertBefore(p.pane, nextPane && nextPane.parentNode === container ? nextPane : null);
+      }
+      // 权重就地更新：不摘节点，动画自然过渡
+      const grow = Math.round(shares.get(s.id) * 1000);
+      if (p.lastGrow !== grow) { p.pane.style.flexGrow = grow; p.lastGrow = grow; }
+      const sh = shares.get(s.id);
+      const slim = sh < 0.13;
+      p.pane.classList.toggle("slim", slim);
+      p.pane.classList.toggle("running", s.running);
+      p.pane.classList.toggle("focused", s.id === focusId);
+      const head = p.pane.querySelector(".phead");
+      const sig = (s.id === focusId ? "F" : "") + (s.running ? "W" : "") + Math.round(sh * 100);
+      if (p.lastBadgeSig !== sig) {
+        p.lastBadgeSig = sig;
+        head.querySelectorAll(".badge").forEach(b => b.remove());
+        if (s.id === focusId) { const b = document.createElement("span"); b.className = "badge"; b.textContent = "聚焦"; head.append(b); }
+        if (s.running) { const b = document.createElement("span"); b.className = "badge work"; b.textContent = "工作中"; head.append(b); }
+        const pc = document.createElement("span");
+        pc.className = slim ? "badge" : "badge";
+        pc.style.cssText = slim ? "background:transparent;color:var(--muted)" : "";
+        pc.textContent = Math.round(sh * 100) + "%";
+        head.append(pc);
+      }
+      renderMsgs(s, slim);
+    });
+  });
+  if (anyDeferred) setTimeout(() => scheduleRelayout(), 600);  // 失焦后补齐位置
+
+  document.getElementById("sum").textContent =
+    "Σ 份额 = " + Math.round(list.reduce((t, s) => t + shares.get(s.id), 0) * 100) + "%";
+  renderHud(list, shares);
+
+  if (auto && reason === "run-start") {
+    const w = list.find(s => s.running && s.id !== focusId);
+    if (w) log(`自动布局：工作窗口「${w.name}」扩至 ${Math.round(shares.get(w.id) * 100)}%`);
+  }
+}
+
+/* 消息增量追加：不重建 msgs，不打断滚动/输入 */
+function renderMsgs(s, slim) {
+  const p = paneMap.get(s.id); if (!p) return;
+  if (slim) { p.msgsEl.textContent = ""; s.rendered = s.msgs.length; return; }
+  while (s.rendered < s.msgs.length) {
+    const [who, text] = s.msgs[s.rendered++];
+    const d = document.createElement("div");
+    d.className = "msg " + (who === "user" ? "user" : who === "sys" ? "sys" : "");
+    if (who === "agent") { const a = document.createElement("span"); a.className = "ag"; a.textContent = "▸ "; d.append(a); }
+    d.append(document.createTextNode(text));
+    p.msgsEl.append(d);
+    p.msgsEl.scrollTop = p.msgsEl.scrollHeight;
+  }
+}
+
+function renderHud(list, shares) {
+  const ol = document.getElementById("queue"); ol.textContent = "";
+  list.forEach((s) => {
+    const li = document.createElement("li");
+    li.className = (s.running ? "working " : "") + (s.id === focusId ? "focused" : "");
+    li.innerHTML = `<span class="dot"></span><span class="nm"></span><span class="sh"></span>`;
+    li.querySelector(".nm").textContent = s.name;
+    li.querySelector(".sh").textContent = Math.round(shares.get(s.id) * 100) + "%";
+    li.onclick = () => setFocus(s.id);
+    ol.append(li);
+  });
+}
+
+/* ================= 模拟运行（消息增量，2.4s） ================= */
+setInterval(() => {
+  let any = false;
+  sessions.forEach(s => { if (s.running) { any = true; s.lastMin = 0; } else s.lastMin += 0.5; });
+  if (!any) return;
+  sessions.filter(s => s.running).forEach(s => {
+    s.msgs.push(["agent", AGENT_LINES[Math.floor(Math.random() * AGENT_LINES.length)]]);
+  });
+  scheduleRelayout();
+}, 2400);
+
+/* ================= 控件 ================= */
+function toggleAuto() {
+  auto = !auto;
+  [document.getElementById("autoBtn"), document.getElementById("hudAuto")].forEach(b => {
+    b.textContent = b.id === "autoBtn" ? "自动布局：" + (auto ? "开" : "关") : "自动:" + (auto ? "开" : "关");
+    b.classList.toggle("on", auto);
+  });
+  log("自动布局 " + (auto ? "开启" : "关闭"));
+}
+document.getElementById("autoBtn").onclick = toggleAuto;
+document.getElementById("hudAuto").onclick = toggleAuto;
+document.getElementById("modeSel").onchange = (e) => {
+  mode = e.target.value;
+  if (containsActive(tilesEl)) document.activeElement.blur();  // 切行前先释放焦点
+  log("平铺模式 → " + (mode === "row" ? "单行" : "双行"));
+  relayout("mode");
+};
+document.getElementById("sparkBtn").onclick = () => {
+  const cands = sessions.filter(s => !s.running && s.id !== focusId);
+  const s = cands[Math.floor(Math.random() * cands.length)];
+  if (!s) { log("没有可触发的空闲会话"); return; }
+  s.running = true; s.lastMin = 0;
+  s.msgs.push(["sys", "后台任务触发，开始执行…"]);
+  log(`模拟：后台会话「${s.name}」开始工作 → 面积自动扩张`);
+  relayout("run-start");
+};
+document.getElementById("stopBtn").onclick = () => {
+  sessions.forEach(s => s.running = false);
+  log("全部停止 → 面积回落到基础份额");
+  relayout("stop");
+};
+
+/* ================= 初始状态 ================= */
+sessions[0].msgs.push(["user", "帮我分析这批 dmp 的崩溃栈"]);
+sessions[0].running = true; sessions[0].lastMin = 0;
+log("初始：你正在「内存保护引擎崩溃分析」输入（聚焦），一个后台任务在跑");
+relayout("init");
+</script>
+</body>
+</html>

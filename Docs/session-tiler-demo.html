@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Session Tiler 平铺台 — 交互 Demo</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1d2026; --border: rgba(127,127,127,.3);
+    --text: #e6e6e6; --accent: #4f8cff; --green: #4caf50; --muted: rgba(230,230,230,.55);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  .page { display: flex; flex-direction: column; gap: 14px; padding: 22px; max-width: 1200px; margin: 0 auto; }
+  h1 { margin: 0; font-size: 1.35em; }
+  .desc { margin: 0; color: var(--muted); font-size: .88em; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  button.on { background: rgba(79,140,255,.25); border-color: transparent; }
+  button:hover { border-color: var(--accent); }
+  .simnote { font-size: .78em; color: var(--muted); }
+
+  .mosaic { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); grid-auto-rows: minmax(105px,auto); gap: 10px; grid-auto-flow: dense; transition: grid-template-columns .25s; }
+  .page[data-layout="focus"] .mosaic { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .page[data-layout="monitor"] .mosaic { grid-template-columns: repeat(6, minmax(0,1fr)); grid-auto-rows: minmax(80px,auto); }
+
+  .card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); cursor: pointer; min-width: 0; overflow: hidden; transition: border-color .2s, outline-color .2s; }
+  .card.rank0 { grid-column: span 2; grid-row: span 2; }
+  .card.rank1, .card.rank2 { grid-column: span 2; }
+  .page[data-layout="monitor"] .card.rank0, .page[data-layout="monitor"] .card.rank1, .page[data-layout="monitor"] .card.rank2 { grid-column: span 2; grid-row: span 1; }
+  .page[data-layout="monitor"] .card.rank3, .page[data-layout="monitor"] .card.rank4, .page[data-layout="monitor"] .card.rank5 { grid-column: span 1; }
+  .card.active { border-color: var(--accent); }
+  .card.selected { outline: 2px solid rgba(79,140,255,.6); outline-offset: -2px; }
+  .card.pinned { box-shadow: inset 3px 0 0 var(--accent); }
+  .card.docked { border-style: dashed; }
+  .card:hover { border-color: var(--accent); }
+
+  .chead { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: rgba(127,127,127,.5); }
+  .active .dot { background: var(--green); box-shadow: 0 0 6px var(--green); }
+  .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge { flex: none; font-size: .68em; padding: 1px 6px; border-radius: 4px; background: rgba(79,140,255,.18); color: #9cc0ff; }
+  .badge.dock { background: rgba(76,175,80,.18); color: #9fdfa4; }
+  .preview { margin: 0; flex: 1; color: var(--muted); font-size: .84em; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .rank0 .preview { -webkit-line-clamp: 7; }
+  .cfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .time { font-size: .74em; color: var(--muted); white-space: nowrap; }
+  .btns { display: flex; gap: 6px; }
+  .btns button { padding: 2px 8px; font-size: .74em; border-radius: 5px; }
+  .btns button.cur { color: var(--accent); border-color: var(--accent); }
+
+  /* HUD */
+  .hud { position: fixed; right: 16px; bottom: 16px; z-index: 50; width: 272px; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: rgba(24,26,31,.95); box-shadow: 0 8px 24px rgba(0,0,0,.4); font-size: .82em; }
+  .hud-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .hud-head span { color: var(--muted); }
+  .hud-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 40vh; overflow: auto; }
+  .hud-item { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+  .hud-item:hover { background: rgba(127,127,127,.14); }
+  .hud-item.working { background: rgba(76,175,80,.12); }
+  .hud-item.main { outline: 1px solid rgba(79,140,255,.55); }
+  .hud-item .nm { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hud-item button { padding: 1px 8px; font-size: .92em; }
+  .hud-log { margin: 8px 0 0; padding-top: 8px; border-top: 1px dashed var(--border); color: var(--muted); font-size: .9em; max-height: 70px; overflow: auto; }
+  .hud-log div { padding: 1px 0; }
+</style>
+</head>
+<body>
+<div class="page" id="page" data-layout="balance">
+  <h1>平铺台 <span style="font-size:.6em;color:var(--muted)">交互 Demo（模拟数据）</span></h1>
+  <p class="desc">评分：工作中×100 &gt; 主位×80 &gt; 钉选×60 &gt; 输入焦点×40 &gt; 未读×15 &gt; 近时热度。rank0 占 2×2、rank1-2 横向双列——这就是「自动大小伸展」。</p>
+  <div class="tools">
+    <button id="autoBtn" class="on">自动布局：开</button>
+    <button id="layoutBtn">布局：均衡</button>
+    <button id="sparkBtn">⚡ 模拟：新会话开始工作</button>
+    <button id="stopBtn">⏹ 模拟：全部跑完</button>
+    <span class="simnote">点卡片=切主位 ｜ 副屏=dock ｜ 自动开着时注意 HUD 日志：工作会话会被自动推进副屏</span>
+  </div>
+  <div class="mosaic" id="mosaic"></div>
+</div>
+
+<aside class="hud">
+  <div class="hud-head"><span>优先级队列（悬浮 HUD）</span><button id="hudAuto" class="on" style="padding:2px 8px;font-size:.9em">自动:开</button></div>
+  <ol class="hud-list" id="hudList"></ol>
+  <div class="hud-log" id="log"></div>
+</aside>
+
+<script>
+// ---------- 模拟会话数据 ----------
+let idSeq = 0;
+const mk = (name, agent, opts = {}) => ({
+  id: "s" + (++idSeq), name, agent,
+  running: !!opts.running, unread: !!opts.unread,
+  pinned: !!opts.pinned, main: false, dock: false,
+  lastMin: opts.lastMin ?? 30, preview: opts.preview || "（暂无消息）",
+});
+let sessions = [
+  mk("内存保护引擎崩溃分析", "main", { running: true, preview: "正在遍历权限检查调用栈，已定位崩溃帧…", lastMin: 1 }),
+  mk("CI 构建排障", "main", { preview: "工具集缺失，改用覆盖参数重试。", lastMin: 3 }),
+  mk("白名单需求联调", "main", { unread: true, preview: "放行点需要补精确匹配分支。", lastMin: 8 }),
+  mk("网络检测 IP 段改造", "main", { preview: "字段映射已预留，等驱动版本门禁。", lastMin: 25 }),
+  mk("技术日报", "main", { preview: "今日构建记录已推送。", lastMin: 90 }),
+  mk("PHP 探针 CVE 检测", "main", { preview: "三条检测规则待评审。", lastMin: 200, pinned: true }),
+  mk("虚拟机批量验证", "sub", { preview: "断言 10/10 全绿。", lastMin: 400 }),
+  mk("临时记事", "main", { preview: "别忘了换校验码。", lastMin: 1500 }),
+];
+let typingId = null, auto = true, layoutIdx = 0;
+const layouts = ["balance", "focus", "monitor"], layoutNames = { balance: "均衡", focus: "聚焦", monitor: "监控" };
+
+// ---------- 与插件同一套评分 ----------
+function score(s) {
+  let v = 0;
+  if (s.running) v += 100;
+  if (s.main) v += 80;
+  if (s.pinned) v += 60;
+  if (typingId === s.id) v += 40;
+  if (s.unread) v += 15;
+  v += s.lastMin < 5 ? 20 : s.lastMin < 30 ? 12 : s.lastMin < 120 ? 6 : 0;
+  return v;
+}
+const ranked = () => [...sessions].sort((a, b) => score(b) - score(a));
+const log = (m) => { const el = document.getElementById("log"); el.prepend(Object.assign(document.createElement("div"), { textContent: "› " + m })); while (el.children.length > 6) el.lastChild.remove(); };
+
+function render() {
+  const list = ranked();
+  sessions.forEach(s => { s.main = false; s.dock = false; });
+  if (list[0]) list[0].main = true;
+  list.filter(s => s.running).slice(0, 1).forEach(s => { if (!s.main) s.dock = true; });
+
+  const m = document.getElementById("mosaic"); m.textContent = "";
+  list.slice(0, 24).forEach((s, i) => {
+    const c = document.createElement("article");
+    c.className = `card rank${Math.min(i, 5)}` + (s.running ? " active" : "") + (s.main ? " selected" : "") + (s.pinned ? " pinned" : "") + (s.dock ? " docked" : "");
+    const t = s.lastMin < 1 ? "刚刚" : s.lastMin < 60 ? s.lastMin + " 分钟前" : s.lastMin < 1440 ? Math.floor(s.lastMin / 60) + " 小时前" : Math.floor(s.lastMin / 1440) + " 天前";
+    c.innerHTML = `<div class="chead"><span class="dot"></span><span class="title">${s.name}</span>` +
+      (s.dock ? '<span class="badge dock">副屏</span>' : s.main ? '<span class="badge">主位</span>' : "") + `</div>` +
+      `<p class="preview">${s.preview}</p>` +
+      `<div class="cfoot"><span class="time">${t}</span><div class="btns">` +
+      `<button data-a="main" class="${s.main ? "cur" : ""}">主位</button>` +
+      `<button data-a="dock" class="${s.dock ? "cur" : ""}">副屏</button>` +
+      `<button data-a="pin" class="${s.pinned ? "cur" : ""}">${s.pinned ? "已钉" : "钉住"}</button></div></div>`;
+    c.onclick = (e) => {
+      const a = e.target.dataset && e.target.dataset.a;
+      if (a === "dock") { if (s.dock) { log("手动收回副屏（demo 简化：不再自动放回）"); s.runningKeep = true; } }
+      else if (a === "pin") { s.pinned = !s.pinned; log((s.pinned ? "钉选 " : "取消钉选 ") + s.name); }
+      else { typingId = s.id; log("切主位并模拟输入焦点 → " + s.name); }
+      render();
+    };
+    m.append(c);
+  });
+  renderHud(list);
+}
+
+function renderHud(list) {
+  const ol = document.getElementById("hudList"); ol.textContent = "";
+  list.slice(0, 6).forEach((s, i) => {
+    const li = document.createElement("li");
+    li.className = "hud-item" + (s.running ? " working" : "") + (s.main ? " main" : "");
+    li.innerHTML = `<span class="dot"></span><span class="nm">${i + 1}. ${s.name}${s.dock ? " ⛶" : ""}</span><button>跟前</button>`;
+    li.querySelector("button").onclick = (e) => { e.stopPropagation(); typingId = s.id; log("HUD「跟前」→ " + s.name); render(); };
+    li.onclick = () => { typingId = s.id; render(); };
+    ol.append(li);
+  });
+}
+
+// ---------- 自动布局演示：工作会话自动进副屏 ----------
+function autoTick(reason) {
+  if (!auto) return;
+  const list = ranked();
+  const working = list.filter(s => s.running);
+  const docked = list.find(s => s.dock);
+  if ((!docked || !docked.running) && working.length) {
+    const next = working.find(s => !s.main);
+    if (next) log(`自动布局[${reason}]：工作会话「${next.name}」→ 副屏`);
+  }
+  render();
+}
+
+document.getElementById("autoBtn").onclick = function () { auto = !auto; this.textContent = "自动布局：" + (auto ? "开" : "关"); this.classList.toggle("on", auto); document.getElementById("hudAuto").classList.toggle("on", auto); log("自动布局 " + (auto ? "开启" : "关闭")); };
+document.getElementById("hudAuto").onclick = () => document.getElementById("autoBtn").onclick();
+document.getElementById("layoutBtn").onclick = function () { layoutIdx = (layoutIdx + 1) % 3; const L = layouts[layoutIdx]; document.getElementById("page").dataset.layout = L; this.textContent = "布局：" + layoutNames[L]; };
+document.getElementById("sparkBtn").onclick = () => {
+  const idle = sessions.filter(s => !s.running);
+  const s = idle[Math.floor(Math.random() * idle.length)];
+  if (!s) return;
+  s.running = true; s.lastMin = 0;
+  log("模拟：会话「" + s.name + "」开始工作（running）");
+  autoTick("run-start");
+};
+document.getElementById("stopBtn").onclick = () => { sessions.forEach(s => s.running = false); log("模拟：全部会话停止工作"); render(); };
+render();
+</script>
+</body>
+</html>

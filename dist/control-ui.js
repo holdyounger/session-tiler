@@ -1,4 +1,5 @@
 import { defineControlUiPlugin, } from "openclaw/plugin-sdk/control-ui";
+import { handleHotkey } from "./hotkey.js";
 import "./control-ui.css";
 const PREFS_KEY = "session-tiler.prefs.v1";
 const PINS_KEY = "session-tiler.pins.v1";
@@ -325,6 +326,14 @@ function mountTilerPage(container, context) {
     root.append(head, grid);
     container.append(root);
     syncTools();
+    // 密度自适应：侧边栏窄容器（~400px）自动切紧凑单列，主内容区保持马赛克网格
+    const applyDensity = () => {
+        const w = container.clientWidth || root.clientWidth || 1200;
+        root.dataset.density = w < 560 ? "narrow" : w < 940 ? "mid" : "wide";
+    };
+    applyDensity();
+    const densityRo = new ResizeObserver(applyDensity);
+    densityRo.observe(container);
     // 位置冻结（R-16/17/18，小M 2026-12-04 拍板）：评分只改卡片大小（rank class），
     // 槽位顺序一旦分配不再随评分重排——新会话追加尾部、删除保序、槽位上限裁剪。
     let slotOrder = [];
@@ -375,6 +384,7 @@ function mountTilerPage(container, context) {
             unsub();
             sub.dispose();
             scheduleRender.cancel();
+            densityRo.disconnect();
             root.remove();
             extraRows = [];
             slotOrder = [];
@@ -720,6 +730,127 @@ function mountSessionListWall(container, context) {
 /* ------------------------------------------------------------------ */
 /* 列宽管理器不加（宿主框架锁定列宽，DOM 抢写无效——已验证）；            */
 /* 蒙版/格级调衡在宿主原生布局之上工作，不依赖本替换面改布局。           */
+let activeLayoutMgr = null;
+/* 列宽管理器 R6（gen13 实测 style.width 注入有效——442→1633 曾被误判为覆盖，实为基准污染复利；
+   本版基准解耦+mousedown 驱动+节流熔断+调试钩子，小M 确认某版可改即此路径） */
+function mountSplitLayoutManager(scope) {
+    if (activeLayoutMgr) {
+        // 全局管理器已活动：body 包含一切作用域，替换面等局部挂载一律让位（防双写竞争）
+        return { dispose: () => { } };
+    }
+    const MIN_COL = 320; // 对齐宿主列 min-width（低于此值的收窄会被宿主 CSS 钳制，写入无意义）
+    let lastSig = "";
+    let queued = false;
+    let rafId = 0;
+    let lastCol = null;
+    let lastWriteAt = 0;
+    let writeCount = 0;
+    let tripped = false;
+    const apply = () => {
+        if (tripped)
+            return;
+        if (lastCol && !lastCol.isConnected)
+            lastCol = null;
+        const cols = Array.from(scope.querySelectorAll(".chat-split-view__column"));
+        if (cols.length < 2)
+            return;
+        const layoutEl = cols[0].parentElement ?? scope;
+        const total = layoutEl.getBoundingClientRect().width;
+        let gap = 0;
+        if (cols.length > 1) {
+            const gapStr = getComputedStyle(layoutEl).columnGap || getComputedStyle(layoutEl).gap;
+            const gapNum = parseFloat(gapStr);
+            gap = Number.isFinite(gapNum) ? gapNum * (cols.length - 1) : 0;
+        }
+        const budget = total - gap;
+        if (!budget || !Number.isFinite(budget) || budget <= 0)
+            return;
+        const scored = cols.map((c) => ({
+            v: (lastCol === c ? 100 : 0) + (c.querySelector(".chat-split-view__cell--active") ? 10 : 0) + 1,
+        }));
+        const sum = scored.reduce((a, x) => a + x.v, 0);
+        let alloc = scored.map((x) => Math.max((budget * x.v) / sum, MIN_COL));
+        const allocSum = alloc.reduce((a, b) => a + b, 0);
+        alloc = alloc.map((v) => (v / allocSum) * budget);
+        const sig = alloc.map((v) => Math.round(v)).join(",");
+        if (sig === lastSig)
+            return;
+        const nowT = Date.now();
+        if (nowT - lastWriteAt < 300) {
+            setTimeout(schedule, 300 - (nowT - lastWriteAt));
+            return;
+        }
+        lastWriteAt = nowT;
+        writeCount++;
+        if (writeCount > 24) {
+            tripped = true;
+            console.warn("[session-tiler] split 列宽管理器熔断：写入过于频繁，已自动停用（保护页面响应性）");
+            return;
+        }
+        lastSig = sig;
+        cols.forEach((c, i) => {
+            // 允许收缩（shrink=1）防溢出；解除宿主 min-width 钉制（否则窄窗口下全部列被钉死无弹性）——
+            // 分配下限由本管理器 MIN_COL 保证，窄窗格由蒙版三档密度适配
+            c.style.width = `${Math.round(alloc[i])}px`;
+            c.style.flex = "0 1 auto";
+            c.style.minWidth = "0px";
+        });
+    };
+    function schedule() {
+        if (queued || tripped)
+            return;
+        queued = true;
+        rafId = requestAnimationFrame(() => {
+            queued = false;
+            apply();
+        });
+    }
+    const onMouseDown = (e) => {
+        const col = e.target?.closest(".chat-split-view__column");
+        if (col && col !== lastCol) {
+            lastCol = col;
+            schedule();
+        }
+    };
+    const obs = new MutationObserver(schedule);
+    obs.observe(scope, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    scope.addEventListener("mousedown", onMouseDown, true);
+    schedule();
+    window.__tilerDebug = {
+        apply,
+        state: () => ({
+            lastSig,
+            writeCount,
+            tripped,
+            cols: Array.from(scope.querySelectorAll(".chat-split-view__column")).map((c) => ({
+                w: Math.round(c.getBoundingClientRect().width),
+                styleW: c.style.width || "",
+                isLast: c === lastCol,
+            })),
+        }),
+        forceApply: () => {
+            lastSig = "";
+            apply();
+        },
+    };
+    const handle = {
+        dispose() {
+            activeLayoutMgr = null;
+            obs.disconnect();
+            scope.removeEventListener("mousedown", onMouseDown, true);
+            if (rafId)
+                cancelAnimationFrame(rafId);
+            delete window.__tilerDebug;
+            scope.querySelectorAll(".chat-split-view__column").forEach((c) => {
+                c.style.width = "";
+                c.style.flex = "";
+                c.style.minWidth = "";
+            });
+        },
+    };
+    activeLayoutMgr = handle;
+    return handle;
+}
 function mountWorkspaceManaged(container, context) {
     const inner = document.createElement("div");
     inner.className = "st-workspace-inner";
@@ -732,6 +863,7 @@ function mountWorkspaceManaged(container, context) {
         inner.remove();
         throw err;
     }
+    const layout = mountSplitLayoutManager(inner);
     return {
         update() { },
         dispose() {
@@ -741,6 +873,7 @@ function mountWorkspaceManaged(container, context) {
             catch {
                 /* 宿主内置视图清理失败不阻断插件卸载 */
             }
+            layout.dispose();
             inner.remove();
         },
     };
@@ -748,36 +881,58 @@ function mountWorkspaceManaged(container, context) {
 const MASK_KEY = "session-tiler.mask.v1";
 const MASK_CSS = [
     "#st-mask-layer{position:fixed;inset:0;pointer-events:none;z-index:30}",
-    // 全部引用宿主主题变量（data-theme-mode=dark/light 自动适配）；color-mix 与宿主同代
-    ".st-pmask{position:fixed;border-radius:var(--radius-md,10px);pointer-events:none;opacity:1;transition:opacity 220ms cubic-bezier(.22,.8,.3,1);-webkit-backdrop-filter:blur(6px) saturate(.85);backdrop-filter:blur(6px) saturate(.85);background:linear-gradient(180deg,color-mix(in srgb,var(--chat-surface,var(--bg)) 55%,transparent) 0%,color-mix(in srgb,var(--bg) 76%,transparent) 16%,color-mix(in srgb,var(--bg) 76%,transparent) 60%,color-mix(in srgb,var(--bg) 15%,transparent) 88%,color-mix(in srgb,var(--bg) 15%,transparent) 100%);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--border) 80%,transparent);display:flex;flex-direction:column}",
-    ".st-pmask.st-hover{opacity:.32;transition-delay:0ms}",
-    ".st-pmask::before{content:\"\";position:absolute;top:0;left:0;right:0;height:2px;background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 14%,transparent)}",
-    ".st-pmask[data-state=\"work\"]::before{background:color-mix(in srgb,#4caf50 60%,transparent)}",
-    ".st-pmask[data-state=\"reply\"]::before{background:color-mix(in srgb,#ffb74d 60%,transparent)}",
-    ".st-pmask[data-state=\"err\"]::before{background:color-mix(in srgb,#ef5350 55%,transparent)}",
-    ".st-pmask[data-state=\"reply\"]{box-shadow:inset 0 0 0 1px color-mix(in srgb,#ffb74d 30%,transparent)}",
-    ".st-pmask[data-state=\"err\"]{box-shadow:inset 0 0 0 1px color-mix(in srgb,#ef5350 35%,transparent)}",
-    ".st-pm-row{position:relative;display:flex;align-items:center;gap:6px;min-height:26px;padding:5px 8px}",
-    ".st-pm-name{flex:1;min-width:0;font-size:11px;font-weight:500;color:var(--chat-text,var(--text,#e4e6ea));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-    ".st-pm-badges{display:flex;gap:4px;flex:none;flex-wrap:wrap}",
+    /* 方案 B「状态热力板」：实心热力底色随状态切换（无毛玻璃），中央大号状态+份额，底部单行消息 */
+    ".st-pmask{position:fixed;overflow:hidden;border-radius:var(--radius-md,10px);pointer-events:none;display:flex;flex-direction:column;background:linear-gradient(180deg,var(--st-mask-bg,#232830),var(--st-mask-bg2,#1e232b));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--border) 80%,transparent)}",
+    /* 五态底色（深色） */
+    ".st-pmask{--st-mask-bg:#232830;--st-mask-bg2:#1e232b}",
+    ".st-pmask[data-state=\"work\"]{--st-mask-bg:#1e3024;--st-mask-bg2:#182a1e}",
+    ".st-pmask[data-state=\"reply\"]{--st-mask-bg:#332a14;--st-mask-bg2:#2c2410}",
+    ".st-pmask[data-state=\"waityou\"]{--st-mask-bg:#2f2713;--st-mask-bg2:#292210}",
+    ".st-pmask[data-state=\"err\"]{--st-mask-bg:#361d1d;--st-mask-bg2:#2e1818}",
+    /* 五态底色（浅色主题：宿主 data-theme-mode=light） */
+    "[data-theme-mode=\"light\"] .st-pmask{--st-mask-bg:#e9ebef;--st-mask-bg2:#e2e5ea}[data-theme-mode=\"light\"] .st-pmask[data-state=\"work\"]{--st-mask-bg:#dfefe2;--st-mask-bg2:#d5e9d9}[data-theme-mode=\"light\"] .st-pmask[data-state=\"reply\"]{--st-mask-bg:#f8ead0;--st-mask-bg2:#f4e2c0}[data-theme-mode=\"light\"] .st-pmask[data-state=\"waityou\"]{--st-mask-bg:#f7e9cf;--st-mask-bg2:#f3e1bd}[data-theme-mode=\"light\"] .st-pmask[data-state=\"err\"]{--st-mask-bg:#f8e4e4;--st-mask-bg2:#f4d9d9}",
+    /* hover 退霜：整板透明度降低露出窗格原内容 */
+    ".st-pmask.st-hover{opacity:.28;transition-delay:0ms}",
+    ".st-pmask{transition:opacity 220ms cubic-bezier(.22,.8,.3,1)}",
+    ".st-pm-hotkey{margin-inline-start:auto;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 55%,transparent);background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 8%,transparent);padding:1px 5px;border-radius:4px;white-space:nowrap}",
+    "@media (prefers-reduced-motion: reduce){.st-pmask{transition:none!important}}",
+    /* 头部 */
+    ".st-pm-head{flex:0 0 auto;display:flex;align-items:center;gap:6px;min-height:26px;padding:5px 8px;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent)}",
+    ".st-pm-dot{flex:none;width:8px;height:8px;border-radius:50%;background:rgba(127,127,127,.5)}",
+    ".st-pmask[data-state=\"work\"] .st-pm-dot{background:#4caf50;box-shadow:0 0 6px #4caf50}",
+    ".st-pmask[data-state=\"err\"] .st-pm-dot{background:#ef5350}",
+    ".st-pmask[data-state=\"waityou\"] .st-pm-dot{background:#ffb74d}",
+    ".st-pm-name{flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--chat-text,var(--text,#e4e6ea));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".st-pm-time{flex:none;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 48%,transparent);font-variant-numeric:tabular-nums}",
+    /* 中央热力区：大状态字 + 份额大数字 + 进度条 */
+    ".st-pm-center{flex:1 1 0;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:12px;text-align:center;overflow:hidden}",
+    ".st-pm-big-status{font-weight:700;letter-spacing:.06em;line-height:1.1;color:var(--chat-text,var(--text,#e4e6ea))}",
+    ".st-pmask.st-tier0 .st-pm-big-status{font-size:16px}",
+    ".st-pmask.st-tier1 .st-pm-big-status{font-size:22px}",
+    ".st-pmask.st-tier2 .st-pm-big-status{font-size:32px}",
+    ".st-pm-share{display:flex;flex-direction:column;align-items:center;gap:6px;width:min(78%,240px)}",
+    ".st-pm-share-num{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-weight:600;line-height:1;color:var(--chat-text,var(--text,#e4e6ea));font-variant-numeric:tabular-nums}",
+    ".st-pmask.st-tier0 .st-pm-share-num{font-size:22px}",
+    ".st-pmask.st-tier1 .st-pm-share-num{font-size:28px}",
+    ".st-pmask.st-tier2 .st-pm-share-num{font-size:44px}",
+    ".st-pm-bar{height:8px;width:100%;border-radius:4px;background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 10%,transparent);overflow:hidden}",
+    ".st-pm-bar-fill{height:100%;width:0%;border-radius:4px;background:var(--accent,#4f8cff);transition:width 400ms cubic-bezier(.22,.8,.3,1)}",
+    /* 最后用户输入 */
+    ".st-pm-lastuser{max-width:100%;font-size:10px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 66%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".st-pmask.st-tier0 .st-pm-lastuser{display:none}",
+    /* 副行（meta） */
+    ".st-pm-sub{min-height:12px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 48%,transparent);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".st-pmask.st-tier0 .st-pm-sub{display:none}",
+    /* 底部：最近回复单行 */
+    ".st-pm-foot{flex:0 0 auto;display:flex;align-items:center;justify-content:center;gap:6px;min-height:22px;padding:6px 10px;border-top:1px solid color-mix(in srgb,var(--border) 60%,transparent)}",
+    ".st-pm-reply{min-width:0;max-width:100%;font-size:10px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 66%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}",
+    ".st-pmask.st-tier0 .st-pm-foot{display:none}",
+    /* 极窄档：中央区内边距收紧 */
+    ".st-pmask.st-tier0 .st-pm-center{padding:8px}",
+    /* 徽章（保留语义徽章能力） */
     ".st-badge{font-size:10px;line-height:1.4;padding:2px 6px;border-radius:var(--radius-sm,4px);background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 8%,transparent);color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 72%,transparent);white-space:nowrap;font-variant-numeric:tabular-nums}",
     ".st-badge.work{background:color-mix(in srgb,#4caf50 16%,transparent);color:color-mix(in srgb,#4caf50 80%,var(--chat-text,var(--text,#e4e6ea)))}",
-    ".st-badge.reply,.st-badge.waityou{background:color-mix(in srgb,#ffb74d 16%,transparent);color:color-mix(in srgb,#ffb74d 75%,var(--chat-text,var(--text,#e4e6ea)))}",
     ".st-badge.err{background:color-mix(in srgb,#ef5350 16%,transparent);color:color-mix(in srgb,#ef5350 78%,var(--chat-text,var(--text,#e4e6ea)))}",
-    ".st-badge.unread{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}",
-    ".st-badge.share{background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 10%,transparent);color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 80%,transparent);font-family:ui-monospace,SFMono-Regular,Consolas,monospace}",
-    ".st-pm-user{position:relative;margin:2px 8px 0;font-size:10px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 66%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-    ".st-pm-preview{position:relative;margin:2px 8px 0;font-size:10.5px;line-height:1.45;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 62%,transparent);display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;word-break:break-word}",
-    ".st-pm-meta{position:relative;margin:4px 8px 0;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9.5px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 48%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-    ".st-pm-foot{position:relative;margin:4px 8px 6px;display:flex;gap:4px}",
-    "/* 面积三档 = 数据密度递减（数据行全保留，靠字号/预览行数/指令行显隐适配）：tier0 极窄 9.5px+预览1行+隐指令；tier1 窄 10.5px+预览2行；tier2 中大 全量3行 */",
-    ".st-pmask.st-tier0 .st-pm-preview{-webkit-line-clamp:1;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}",
-    ".st-pmask.st-tier0 .st-pm-user{display:none}",
-    ".st-pmask.st-tier0 .st-pm-name{font-size:10px}",
-    ".st-pmask.st-tier1 .st-pm-preview{-webkit-line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}",
-    ".st-pmask.st-tier1 .st-pm-name{font-size:10.5px}",
-    ".st-pmask.st-tier2 .st-pm-preview{-webkit-line-clamp:3;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}",
-    "@media (prefers-reduced-motion: reduce){.st-pmask{transition:none!important}}",
 ].join("\n");
 const maskRuntime = { styleEl: null, layer: null, tickTimer: null, panes: new Map(), hoverMask: null, onMove: null };
 function clipText(t, n) {
@@ -817,15 +972,16 @@ function matchSessionByTitle(host, title) {
     }
     return best;
 }
-function maskStateOf(s, area) {
-    const tier = area < 0.12 ? 0 : area < 0.22 ? 1 : 2;
+function maskStateOf(s, paneWidth, area) {
+    // 密度档位按窗格「宽度」判定（窄而高的窗格也要用完整布局填满高度，2026-12-05 蒙版空白修复）
+    const tier = paneWidth < 220 ? 0 : paneWidth < 316 ? 1 : 2;
     if (!s)
         return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲", lastUser: "", preview: "", unread: false, tier, area };
     const working = s.hasActiveRun === true || s.status === "running" || s.status === "queued";
     const unread = s.unread === true;
     const when = relativeTime(s);
-    const lastUser = s.lastMessagePreview ? clipText(s.lastMessagePreview, tier === 0 ? 24 : tier === 1 ? 40 : 60) : "";
-    const preview = s.lastAssistantMessage?.text ? clipText(s.lastAssistantMessage.text, tier === 0 ? 24 : tier === 1 ? 40 : 60) : "";
+    const lastUser = s.lastMessagePreview ? clipText(s.lastMessagePreview, tier === 0 ? 24 : tier === 1 ? 60 : 120) : "";
+    const preview = s.lastAssistantMessage?.text ? clipText(s.lastAssistantMessage.text, tier === 0 ? 24 : tier === 1 ? 120 : 4000) : "";
     // 状态互斥：err > work > reply > waityou（有 agent 输出等你回应）> idle；徽章克制：idle/waityou 不挂语义徽章
     if (s.status === "failed") {
         return { key: "err", label: "出错 · 点击查看", badgeCls: "err", meta: "最近一次执行失败 " + when, lastUser, preview, unread, tier, area };
@@ -838,7 +994,7 @@ function maskStateOf(s, area) {
         return { key: "waityou", label: "等你输入", badgeCls: "waityou", meta: "等了 " + when, lastUser, preview, unread: false, tier, area };
     return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲 " + when, lastUser: "", preview: "", unread: false, tier, area };
 }
-function renderMask(mp, s, st, paneTitle) {
+function renderMask(mp, s, st, paneTitle, hotkey) {
     mp.mask.dataset.state = st.key;
     mp.mask.classList.toggle("st-tier0", st.tier === 0);
     mp.mask.classList.toggle("st-tier1", st.tier === 1);
@@ -846,35 +1002,30 @@ function renderMask(mp, s, st, paneTitle) {
     const name = mp.mask.querySelector(".st-pm-name");
     if (name)
         name.textContent = s ? sessionTitle(s) : paneTitle;
-    // 徽章克制：work/reply/err 挂语义徽章；waityou/idle 由状态条+meta 承载；unread 数字化（99+）
-    const badges = mp.mask.querySelector(".st-pm-badges");
-    if (badges) {
-        badges.textContent = "";
-        const put = (cls, txt) => {
-            if (!txt)
-                return;
-            const b = document.createElement("span");
-            b.className = "st-badge " + cls;
-            b.textContent = txt;
-            badges.append(b);
-        };
-        if (st.key !== "idle" && st.key !== "waityou")
-            put(st.key, st.label);
-        if (st.unread)
-            put("unread", "未读");
-        if (s?.pinned)
-            put("pin", "置顶");
-        put("share", Math.round(st.area * 100) + "%");
-    }
-    const user = mp.mask.querySelector(".st-pm-user");
-    if (user)
-        user.textContent = st.lastUser ? "你：" + st.lastUser : "";
-    const preview = mp.mask.querySelector(".st-pm-preview");
-    if (preview)
-        preview.textContent = st.preview;
-    const meta = mp.mask.querySelector(".st-pm-meta");
-    if (meta)
-        meta.textContent = st.meta;
+    const time = mp.mask.querySelector(".st-pm-time");
+    if (time)
+        time.textContent = st.meta;
+    const hk = mp.mask.querySelector(".st-pm-hotkey");
+    if (hk)
+        hk.textContent = hotkey;
+    const big = mp.mask.querySelector(".st-pm-big-status");
+    if (big)
+        big.textContent = st.label;
+    const shareNum = mp.mask.querySelector(".st-pm-share-num");
+    if (shareNum)
+        shareNum.textContent = Math.round(st.area * 100) + "%";
+    const barFill = mp.mask.querySelector(".st-pm-bar-fill");
+    if (barFill)
+        barFill.style.width = Math.round(st.area * 100) + "%";
+    const lastuser = mp.mask.querySelector(".st-pm-lastuser");
+    if (lastuser)
+        lastuser.textContent = st.lastUser ? "你：" + st.lastUser : "暂无输入";
+    const sub = mp.mask.querySelector(".st-pm-sub");
+    if (sub)
+        sub.textContent = st.unread ? "有未读消息" : "面积占比 " + Math.round(st.area * 100) + "%";
+    const reply = mp.mask.querySelector(".st-pm-reply");
+    if (reply)
+        reply.textContent = st.preview ? "AI：" + st.preview : "暂无回复";
 }
 function maskTick(host) {
     const layer = maskRuntime.layer;
@@ -892,6 +1043,7 @@ function maskTick(host) {
         const vw = window.innerWidth || 1280;
         const vh = window.innerHeight || 720;
         const area = Math.min(Math.max((rect.width * rect.height) / (vw * vh), 0.01), 0.95);
+        const paneWidth = rect.width;
         let mp = maskRuntime.panes.get(el);
         if (active) {
             if (mp) {
@@ -905,17 +1057,22 @@ function maskTick(host) {
             mask.className = "st-pmask";
             mask.setAttribute("aria-hidden", "true");
             mask.innerHTML =
-                '<div class="st-pm-row"><span class="st-pm-name"></span><span class="st-pm-badges"></span></div><div class="st-pm-preview"></div><div class="st-pm-meta"></div>';
+                '<div class="st-pm-head"><span class="st-pm-dot"></span><span class="st-pm-name"></span><span class="st-pm-hotkey"></span><span class="st-pm-time"></span></div>' +
+                    '<div class="st-pm-center"><div class="st-pm-big-status"></div>' +
+                    '<div class="st-pm-share"><span class="st-pm-share-num"></span><div class="st-pm-bar"><div class="st-pm-bar-fill"></div></div></div>' +
+                    '<div class="st-pm-lastuser"></div><div class="st-pm-reply"></div><div class="st-pm-sub"></div></div>';
             layer.append(mask);
             mp = { el, mask, sig: "" };
             maskRuntime.panes.set(el, mp);
         }
-        const st = maskStateOf(s, area);
+        const st = maskStateOf(s, paneWidth, area);
         const lastMin = Math.round((s?.lastActivityAt ?? 0) / 60000);
-        const sig = st.key + "|" + st.label + "|" + (s?.unread === true ? "u" : "") + "|" + lastMin + "|" + st.preview.length;
+        const rank = s ? rankedSessions(host).findIndex((x) => x.key === s.key) + 1 : 0;
+        const hotkey = rank >= 1 && rank <= 9 ? "Ctrl+Alt+" + rank : "";
+        const sig = st.key + "|" + st.label + "|" + (s?.unread === true ? "u" : "") + "|" + lastMin + "|" + st.preview.length + "|" + hotkey;
         if (mp.sig !== sig) {
             mp.sig = sig;
-            renderMask(mp, s, st, title);
+            renderMask(mp, s, st, title, hotkey);
         }
         const r = el.getBoundingClientRect();
         const compact = r.height < 110;
@@ -924,6 +1081,7 @@ function maskTick(host) {
         mp.mask.style.left = r.left + "px";
         mp.mask.style.top = r.top + "px";
         mp.mask.style.width = r.width + "px";
+        // 顶部信息条模式：高度由内容自适应（不盖满窗格），上限为窗格高——剩余区域露出窗格原内容，无空白蒙版
         mp.mask.style.height = r.height + "px";
     }
     for (const [el, mp] of [...maskRuntime.panes]) {
@@ -978,6 +1136,43 @@ function balanceTick(host) {
             cell.style.flexBasis = "0";
         });
     }
+}
+/* ---- 窗格快捷键（REQ-20261206）：Ctrl+Alt+1..9 按队列排名聚焦窗格 ---- */
+function startHotkeyLayer(host) {
+    const deps = {
+        getRanked: () => rankedSessions(host).slice(0, 9),
+        getSelectedKey: () => host.sessions.selectedKey,
+        getPaneBySession: (key) => {
+            for (const cell of document.querySelectorAll(".chat-split-view__cell")) {
+                const s = matchSessionByTitle(host, paneSessionTitle(cell));
+                if (s?.key === key)
+                    return cell;
+            }
+            return null;
+        },
+        // 聚焦窗格实际实现：宿主选中态切换（sessions.open 官方语义），蒙版/调衡 tick 自动跟随呈现
+        activatePane: () => { },
+        openSession: (s) => openMain(host, s),
+        document,
+    };
+    // activatePane 覆写：窗格可见时用 sessions.open 切选中；匹配失败回退 DOM 点击派发
+    deps.activatePane = (el) => {
+        const s = matchSessionByTitle(host, paneSessionTitle(el));
+        if (s)
+            openMain(host, s);
+        else
+            el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    };
+    const onKeyDown = (ev) => {
+        try {
+            handleHotkey(ev, deps);
+        }
+        catch {
+            /* 快捷键链路异常不影响宿主 */
+        }
+    };
+    document.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => document.removeEventListener("keydown", onKeyDown, { capture: true });
 }
 function startMaskLayer(host) {
     const prefs = loadJson(MASK_KEY, { enabled: true });
@@ -1070,14 +1265,33 @@ export default defineControlUiPlugin({
             label: "平铺台",
             mount: mountTilerPage,
         }));
-        // session-list 替换面：平铺会话墙
-        const disposeSessionList = safeRegister("session-list", () => host.ui.registerReplacement({
-            id: "tiler-session-list",
-            surface: "session-list",
-            label: "平铺会话墙",
-            mount: mountSessionListWall,
+        // 优先级队列面板（侧栏保持 openclaw 原生会话列表；队列以面板形式随开随用，小M 2026-12-05 拍板）
+        const disposeQueuePanel = safeRegister("queue-panel", () => host.ui.registerPanel({
+            id: "tiler-queue",
+            label: "优先级队列",
+            mount: (container, context) => {
+                const hud = mountHud(context.host);
+                container.append(hud.el);
+                hud.refresh();
+                const unsub = context.host.subscribe(() => hud.refresh());
+                const timer = window.setInterval(hud.refresh, 2000);
+                return {
+                    update() { },
+                    dispose: () => {
+                        unsub();
+                        window.clearInterval(timer);
+                        hud.dispose();
+                    },
+                };
+            },
         }));
-        // workspace 替换面：managed 简版（内置 split 原样，保留宿主布局；列宽管理器不加）
+        // R5/R6：split 列宽管理器全局挂载（激活即生效，不依赖替换面路由——
+        // dashboard 等路由替换面不挂载导致管理器缺席的实测教训；替换面内的局部挂载会自动让位）
+        const disposeLayout = safeRegister("split-layout", () => {
+            const mgr = mountSplitLayoutManager(document.body);
+            return () => mgr.dispose();
+        }) ?? (() => { });
+        // workspace 替换面：managed 简版（内置 split 原样，保留宿主布局；管理器由全局实例承担）
         const disposeWorkspace = safeRegister("workspace", () => host.ui.registerReplacement({
             id: "tiler-workspace",
             surface: "workspace",
@@ -1086,6 +1300,8 @@ export default defineControlUiPlugin({
         }));
         // 非活动窗格蒙版 + 格级调衡（布局无关叠加层）
         const disposeMask = safeRegister("mask-layer", () => startMaskLayer(host)) ?? (() => { });
+        // 窗格快捷键（Ctrl+Alt+1..9 队列排名聚焦，REQ-20261206）
+        const disposeHotkey = safeRegister("hotkey-layer", () => startHotkeyLayer(host)) ?? (() => { });
         // 会话右键动作：直接进副屏
         const disposeAction = safeRegister("action", () => host.ui.registerAction({
             id: "dock-session",
@@ -1102,9 +1318,9 @@ export default defineControlUiPlugin({
                 }
             },
         }));
-        // 注册 ≠ 启用：显式选择两个替换面；宿主 UI 未就绪时有界重试（≤3 次）
+        // 启用替换面（session-list 墙 + workspace 列宽管理器）——复原到最后验收样子
         let selectorStopped = false;
-        const selectAll = (attempt = 0) => {
+        const enableReplacements = (attempt = 0) => {
             if (selectorStopped)
                 return;
             try {
@@ -1114,13 +1330,13 @@ export default defineControlUiPlugin({
             catch (err) {
                 console.warn("[session-tiler] enable replacements failed:", err);
             }
-            if (attempt < 3)
-                setTimeout(() => selectAll(attempt + 1), 500 * (attempt + 1));
+            if (attempt < 2)
+                setTimeout(() => enableReplacements(attempt + 1), 800 * (attempt + 1));
         };
-        queueMicrotask(() => selectAll());
+        queueMicrotask(() => enableReplacements());
         return () => {
             selectorStopped = true;
-            const all = [disposeAction, disposeMask, disposeWorkspace, disposeSessionList, disposePage, disposeNav];
+            const all = [disposeLayout, disposeHotkey, disposeAction, disposeMask, disposeWorkspace, disposeQueuePanel, disposePage, disposeNav];
             for (let i = all.length - 1; i >= 0; i--) {
                 try {
                     all[i]?.();

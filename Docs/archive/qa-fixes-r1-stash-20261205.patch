@@ -1,0 +1,1257 @@
+diff --git a/README.md b/README.md
+index d82b39d..2fb90a7 100644
+--- a/README.md
++++ b/README.md
+@@ -30,7 +30,7 @@ score = running/queued ×100
+       + pinned ×60
+       + composer focus within 2 min ×40
+       + unread ×15
+-      + recency heat (≤5 min 20 / ≤30 min 12 / ≤2 h 6)
++      + recency heat (<5 min 20 / <30 min 12 / <2 h 6)
+ ```
+ 
+ ## Install
+diff --git a/README.zh-CN.md b/README.zh-CN.md
+index 6827959..a3661fa 100644
+--- a/README.zh-CN.md
++++ b/README.zh-CN.md
+@@ -29,7 +29,7 @@ score = 工作中(running/queued) ×100
+       + 钉选 ×60
+       + 2 分钟内输入焦点 ×40
+       + 未读 ×15
+-      + 近时热度（≤5min 20 / ≤30min 12 / ≤2h 6）
++      + 近时热度（<5min 20 / <30min 12 / <2h 6）
+ ```
+ 
+ ## 安装
+diff --git a/openclaw.plugin.json b/openclaw.plugin.json
+index b712e13..070fc00 100644
+--- a/openclaw.plugin.json
++++ b/openclaw.plugin.json
+@@ -20,13 +20,13 @@
+   "activation": {
+     "onStartup": true
+   },
+-  "contracts": {
+-    "tools": []
+-  },
+   "controlUi": {
+-    "entry": "dist/control-ui/207a5bfe278b6afa674979251b2614bdbd1e48b46f5c4ad280163f208edd6d30/index.js",
++    "entry": "dist/control-ui/27d7a2900f456dcbfd3832c1f9ee4e1815a95e54a8112a00db998de33cfd529f/index.js",
+     "styles": [
+-      "dist/control-ui/207a5bfe278b6afa674979251b2614bdbd1e48b46f5c4ad280163f208edd6d30/index.css"
++      "dist/control-ui/27d7a2900f456dcbfd3832c1f9ee4e1815a95e54a8112a00db998de33cfd529f/index.css"
+     ]
++  },
++  "contracts": {
++    "tools": []
+   }
+ }
+diff --git a/package-lock.json b/package-lock.json
+index 6159034..7bdec6c 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -7,9 +7,6 @@
+     "": {
+       "name": "openclaw-plugin-session-tiler",
+       "version": "0.1.0",
+-      "dependencies": {
+-        "typebox": "^1.3.17"
+-      },
+       "devDependencies": {
+         "esbuild": "0.28.2",
+         "openclaw": "latest",
+@@ -8363,12 +8360,6 @@
+         "url": "https://opencollective.com/express"
+       }
+     },
+-    "node_modules/typebox": {
+-      "version": "1.4.7",
+-      "resolved": "https://registry.npmjs.org/typebox/-/typebox-1.4.7.tgz",
+-      "integrity": "sha512-KonYdBj3gOgG/rH96TlUs/f+eaEDqiKRW7KU4/LE/tEjEnRCcfpYLofBfHfNMBAiBosmY55e4YeCPuE+NXmJtg==",
+-      "license": "MIT"
+-    },
+     "node_modules/typescript": {
+       "version": "7.0.2",
+       "resolved": "https://registry.npmjs.org/typescript/-/typescript-7.0.2.tgz",
+diff --git a/package.json b/package.json
+index 6f46fcf..22434b4 100644
+--- a/package.json
++++ b/package.json
+@@ -16,9 +16,6 @@
+   "peerDependencies": {
+     "openclaw": ">=2026.11.10"
+   },
+-  "dependencies": {
+-    "typebox": "^1.3.17"
+-  },
+   "devDependencies": {
+     "openclaw": "latest",
+     "esbuild": "0.28.2",
+diff --git a/src/control-ui.css b/src/control-ui.css
+index 14ad784..0a1b3ce 100644
+--- a/src/control-ui.css
++++ b/src/control-ui.css
+@@ -37,7 +37,7 @@
+   grid-template-columns: repeat(4, minmax(0, 1fr));
+   grid-auto-rows: minmax(110px, auto);
+   gap: 10px;
+-  grid-auto-flow: dense;
++  /* 方案A 位置冻结：不用 dense 回填——回填会让卡片因空洞而换位；行优先保序 */
+ }
+ .st-page[data-layout="focus"] .st-mosaic { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+ .st-page[data-layout="monitor"] .st-mosaic { grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: minmax(84px, auto); }
+@@ -141,3 +141,34 @@
+ .st-hud-item.st-selected { outline: 1px solid var(--accent, rgba(80, 140, 255, 0.5)); }
+ .st-hud-item.st-docked .st-dot { background: rgba(80, 140, 255, 0.9); }
+ .st-hud-item .st-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
++.st-hud-share { color: var(--muted, rgba(228,230,234,.5)); font-size: .9em; font-variant-numeric: tabular-nums; }
++
++/* ---- R2：workspace 零和平铺墙（移植 workspace-tiler-demo.html） ---- */
++.st-wall { display: flex; flex-direction: column; flex: 1; min-height: 0; }
++.st-wall-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border, rgba(127,127,127,.28)); }
++.st-wall-sum { color: var(--muted, rgba(228,230,234,.5)); font-size: .76em; }
++.st-wall-rows { flex: 1; display: flex; gap: 8px; padding: 10px; min-height: 0; }
++.st-wall-rows.rows2 { flex-direction: column; }
++.st-wall-row { display: flex; gap: 8px; flex: 1; min-width: 0; min-height: 0; }
++.st-wall-row.hidden { display: none; }
++.st-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex-basis: 0;
++  background: var(--bg, rgba(127,127,127,.07)); border: 1px solid var(--border, rgba(127,127,127,.3));
++  border-radius: 10px; overflow: hidden; cursor: pointer;
++  transition: flex-grow .55s cubic-bezier(.22,.8,.3,1), border-color .3s; }
++.st-pane.focused { border-color: var(--accent, rgba(80,140,255,.8)); box-shadow: 0 0 0 1px var(--accent, rgba(80,140,255,.6)) inset; }
++.st-pane-head { display: flex; align-items: center; gap: 7px; padding: 8px 10px; border-bottom: 1px solid var(--border, rgba(127,127,127,.28)); background: var(--panel2, rgba(127,127,127,.09)); }
++.st-pane-name { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .84em; }
++.st-pane-badge { flex: none; font-size: .64em; padding: 1px 6px; border-radius: 4px; background: rgba(79,140,255,.18); color: #9cc0ff; }
++.st-pane-badge.work { background: rgba(76,175,80,.18); color: #9fdfa4; }
++.st-pane-badge.muted { background: transparent; color: var(--muted, rgba(228,230,234,.5)); }
++.st-pane-preview { flex: 1; overflow: hidden; padding: 8px 10px; font-size: .8em; opacity: .75;
++  display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; white-space: pre-wrap; word-break: break-word; }
++.st-pane.slim .st-pane-preview { display: none; }
++.st-pane.slim .st-pane-head { flex: 1; align-items: flex-start; }
++.st-pane.slim .st-pane-name { white-space: normal; word-break: break-all; font-size: .76em; opacity: .8; }
++.st-pane-foot { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--border, rgba(127,127,127,.28)); }
++.st-pane-foot .st-time { flex: 1; }
++.st-pane-foot button { padding: 3px 9px; font-size: .78em; border-radius: 5px; border: 1px solid var(--border, rgba(127,127,127,.35)); background: transparent; color: inherit; cursor: pointer; }
++.st-pane-foot button:hover { border-color: var(--accent, rgba(80,140,255,.8)); }
++.st-pane.running .st-dot { background: #4caf50; box-shadow: 0 0 6px #4caf50; }
++.st-chatmode-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--border, rgba(127,127,127,.28)); }
+diff --git a/src/control-ui.ts b/src/control-ui.ts
+index 692f5b3..0c6001c 100644
+--- a/src/control-ui.ts
++++ b/src/control-ui.ts
+@@ -22,6 +22,9 @@ type Prefs = {
+ const PREFS_KEY = "session-tiler.prefs.v1";
+ const PINS_KEY = "session-tiler.pins.v1";
+ 
++/** 布局模式枚举（合法值白名单，DEF-05）。 */
++const LAYOUT_ORDER: LayoutMode[] = ["focus", "balance", "monitor"];
++
+ const DEFAULT_PREFS: Prefs = {
+   auto: true,
+   autoDock: true,
+@@ -29,13 +32,41 @@ const DEFAULT_PREFS: Prefs = {
+   layout: "balance",
+ };
+ 
+-function loadJson<T>(key: string, fallback: T): T {
++/**
++ * @brief 净化持久化偏好：布尔字段类型校验、layout 枚举白名单、非对象整体回退（DEF-02/DEF-05/OBS-09）
++ * @param raw localStorage 原始解析值（可能是任意 JSON 值）
++ * @return 字段完整的合法 Prefs
++ */
++function sanitizePrefs(raw: unknown): Prefs {
++  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return { ...DEFAULT_PREFS };
++  const r = raw as Record<string, unknown>;
++  // DEF-02：字符串 "true"/"false" 强制转换为布尔（尊重存储意图，杜絕真值反转）；其余非法类型回退默认
++  const bool = (v: unknown, d: boolean): boolean => {
++    if (typeof v === "boolean") return v;
++    if (v === "true") return true;
++    if (v === "false") return false;
++    return d;
++  };
++  const layout = LAYOUT_ORDER.includes(r.layout as LayoutMode) ? (r.layout as LayoutMode) : DEFAULT_PREFS.layout;
++  return {
++    auto: bool(r.auto, DEFAULT_PREFS.auto),
++    autoDock: bool(r.autoDock, DEFAULT_PREFS.autoDock),
++    keepFocusFront: bool(r.keepFocusFront, DEFAULT_PREFS.keepFocusFront),
++    layout,
++  };
++}
++
++/**
++ * @brief 读取持久化偏好（防腐蚀：非法 JSON/非对象/越界枚举均回退默认值）
++ * @return 净化后的 Prefs
++ */
++function loadPrefs(): Prefs {
+   try {
+-    const raw = window.localStorage.getItem(key);
+-    if (!raw) return fallback;
+-    return { ...fallback, ...(JSON.parse(raw) as Partial<T>) };
++    const raw = window.localStorage.getItem(PREFS_KEY);
++    if (!raw) return { ...DEFAULT_PREFS };
++    return sanitizePrefs(JSON.parse(raw) as unknown);
+   } catch {
+-    return fallback;
++    return { ...DEFAULT_PREFS };
+   }
+ }
+ 
+@@ -47,11 +78,15 @@ function saveJson(key: string, value: unknown): void {
+   }
+ }
+ 
++/**
++ * @brief 读取钉选集合（过滤非字符串脏成员，DEF-09）
++ * @return 仅含字符串 key 的钉选集合
++ */
+ function loadPins(): Set<string> {
+   try {
+     const raw = window.localStorage.getItem(PINS_KEY);
+-    const list = raw ? (JSON.parse(raw) as string[]) : [];
+-    return new Set(Array.isArray(list) ? list : []);
++    const list = raw ? (JSON.parse(raw) as unknown) : [];
++    return new Set(Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : []);
+   } catch {
+     return new Set();
+   }
+@@ -68,21 +103,11 @@ function savePins(pins: Set<string>): void {
+ type TilerState = {
+   prefs: Prefs;
+   pins: Set<string>;
+-  /** 最近在输入框里打字的会话（composer focus 观测） */
+-  typingKey: string | null;
+-  typingAt: number;
+-  /** 防抖：上次自动布局动作时间 / 目标 */
+-  lastAutoActionAt: number;
+-  lastAutoTarget: string | null;
+ };
+ 
+ const state: TilerState = {
+-  prefs: loadJson(PREFS_KEY, DEFAULT_PREFS),
++  prefs: loadPrefs(),
+   pins: loadPins(),
+-  typingKey: null,
+-  typingAt: 0,
+-  lastAutoActionAt: 0,
+-  lastAutoTarget: null,
+ };
+ 
+ function isActive(s: ControlUiSession): boolean {
+@@ -91,8 +116,10 @@ function isActive(s: ControlUiSession): boolean {
+ 
+ function recencyScore(s: ControlUiSession, now: number): number {
+   const t = s.lastActivityAt ?? s.updatedAt ?? s.lastAssistantMessage?.timestamp ?? 0;
+-  if (!t) return 0;
++  // DEF-06/OBS-10：非法/未来时间戳不给热度（NaN 本身 falsy，Infinity/未来偏移在此拦住）
++  if (!Number.isFinite(t) || t <= 0) return 0;
+   const ageMin = (now - t) / 60_000;
++  if (ageMin < 0) return 0;
+   if (ageMin < 5) return 20;
+   if (ageMin < 30) return 12;
+   if (ageMin < 120) return 6;
+@@ -103,29 +130,52 @@ function sessionTitle(s: ControlUiSession): string {
+   return s.displayName || s.label || s.derivedTitle || s.autoLabel || s.key;
+ }
+ 
+-/** 分数越高越靠前：工作中 > 输入中/选中 > 手动钉选 > 最近活跃。 */
++/** 分数越高越靠前：工作中 > 选中 > 手动钉选 > 最近活跃。 */
+ function score(s: ControlUiSession, selectedKey: string, now: number): number {
+   let v = 0;
+   if (isActive(s)) v += 100;
+   if (s.key === selectedKey) v += 80;
+-  if (state.typingKey === s.key && now - state.typingAt < 120_000) v += 40;
+   if (state.pins.has(s.key)) v += 60;
+   if (s.unread) v += 15;
+   v += recencyScore(s, now);
+   return v;
+ }
+ 
+-function rankedSessions(host: ControlUiSessionListHost): ControlUiSession[] {
++/**
++ * @brief 同 key 合并：roster 行优先，extras 仅回填名册缺失的增强字段（DEF-03 陈旧快照覆写修复）
++ * @param rosterRow 主名册行（新鲜）
++ * @param extraRow 观察快照行（可能陈旧）
++ * @return 合并后的会话行
++ */
++function mergeExtraIntoRoster(rosterRow: ControlUiSession, extraRow: ControlUiSession): ControlUiSession {
++  const merged = { ...rosterRow };
++  if (merged.lastMessagePreview === undefined && extraRow.lastMessagePreview !== undefined) merged.lastMessagePreview = extraRow.lastMessagePreview;
++  if (merged.lastAssistantMessage === undefined && extraRow.lastAssistantMessage !== undefined) merged.lastAssistantMessage = extraRow.lastAssistantMessage;
++  if (merged.derivedTitle === undefined && extraRow.derivedTitle !== undefined) merged.derivedTitle = extraRow.derivedTitle;
++  if (merged.autoLabel === undefined && extraRow.autoLabel !== undefined) merged.autoLabel = extraRow.autoLabel;
++  return merged;
++}
++
++function rankedSessions(host: ControlUiSessionListHost, rowsOverride?: readonly ControlUiSession[]): ControlUiSession[] {
+   const now = Date.now();
++  const rows = rowsOverride ?? host.sessions.rows;
+   const byKey = new Map<string, ControlUiSession>();
+-  for (const row of host.sessions.rows) byKey.set(row.key, row);
++  for (const row of rows) byKey.set(row.key, row);
+   for (const row of extraRows) {
+     const existing = byKey.get(row.key);
+-    byKey.set(row.key, existing ? { ...existing, ...row } : row);
++    byKey.set(row.key, existing ? mergeExtraIntoRoster(existing, row) : row);
++  }
++  // DEF-09：已归档会话的钉选即时修剪（不丢正常 pin；非字符串垃圾在 loadPins 已滤）
++  for (const s of byKey.values()) {
++    if (s.archived && state.pins.has(s.key)) {
++      state.pins.delete(s.key);
++      savePins(state.pins);
++    }
+   }
+   const selectedKey = host.sessions.selectedKey;
++  // DEF-13：排除 subagent 会话（subagentRole 非空）；HOST-SEMANTICS.md §3
+   return [...byKey.values()]
+-    .filter((s) => !s.archived && !s.isDock && s.kind !== "global" && s.kind !== "unknown")
++    .filter((s) => !s.archived && !s.isDock && s.kind !== "global" && s.kind !== "unknown" && !s.subagentRole)
+     .sort((a, b) => score(b, selectedKey, now) - score(a, selectedKey, now));
+ }
+ 
+@@ -139,8 +189,8 @@ let extraRows: readonly ControlUiSession[] = [];
+ 
+ function relativeTime(s: ControlUiSession): string {
+   const t = s.lastActivityAt ?? s.updatedAt ?? s.lastAssistantMessage?.timestamp;
+-  if (!t) return "";
+-  const diff = Date.now() - t;
++  if (!t || !Number.isFinite(t)) return "";
++  const diff = Math.max(0, Date.now() - t);
+   if (diff < 60_000) return "刚刚";
+   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
+   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
+@@ -151,65 +201,57 @@ function relativeTime(s: ControlUiSession): string {
+ /* 布局动作（主位 / 副屏）                                              */
+ /* ------------------------------------------------------------------ */
+ 
++/**
++ * @brief 统一解析会话的 agentId 回退链（DEF-07：主位/副屏同形）
++ * @param host 控制台宿主引用
++ * @param s 目标会话
++ * @return 回退链结果（可能为空字符串；空串是 dock 契约要求的占位）
++ */
++function resolveAgentId(host: ControlUiHost, s: ControlUiSession): string {
++  return s.agentId ?? host.agents.selectedId ?? "";
++}
++
+ function openMain(host: ControlUiHost, s: ControlUiSession): void {
+-  host.sessions.open({ sessionKey: s.key, agentId: s.agentId ?? host.agents.selectedId ?? undefined });
++  host.sessions.open({ sessionKey: s.key, agentId: resolveAgentId(host, s) });
+ }
+ 
+ function openDock(host: ControlUiHost, s: ControlUiSession): void {
+   if (!host.dock) return;
+   host.dock.openSession({
+     sessionKey: s.key,
+-    agentId: s.agentId ?? host.agents.selectedId ?? "",
++    agentId: resolveAgentId(host, s),
+     label: sessionTitle(s),
+   });
+ }
+ 
+-/**
+- * 自动布局引擎：让"工作中"的会话进副屏（dock），正在输入的会话保持主位。
+- * 带节流与同目标冷却，避免事件风暴下反复跳动。
+- */
+-function autoTick(host: ControlUiHost): void {
+-  const prefs = state.prefs;
+-  if (!prefs.auto) return;
+-  const now = Date.now();
+-  if (now - state.lastAutoActionAt < 4_000) return;
+-
+-  const ranked = rankedSessions(host);
+-  const selectedKey = host.sessions.selectedKey;
+-
+-  // 1) 正在输入的会话优先靠前（主位）
+-  if (prefs.keepFocusFront && state.typingKey && state.typingKey !== selectedKey) {
+-    const typing = ranked.find((s) => s.key === state.typingKey);
+-    if (typing && now - state.typingAt < 120_000) {
+-      openMain(host, typing);
+-      state.lastAutoActionAt = now;
+-      state.lastAutoTarget = typing.key;
+-      return;
+-    }
+-  }
+-
+-  // 2) 工作中的会话自动进副屏（不占用主位、不覆盖已选会话）
+-  if (prefs.autoDock && host.dock) {
+-    const dockedKey = host.dock.openSessionKey;
+-    const working = ranked.filter(isActive);
+-    const dockedStillWorking = dockedKey ? working.some((s) => s.key === dockedKey) : false;
+-    if (!dockedStillWorking) {
+-      const next = working.find(
+-        (s) => s.key !== selectedKey && s.key !== dockedKey && !(state.lastAutoTarget === s.key && now - state.lastAutoActionAt < 30_000),
+-      );
+-      if (next) {
+-        openDock(host, next);
+-        state.lastAutoActionAt = now;
+-        state.lastAutoTarget = next.key;
+-      }
+-    }
+-  }
+-}
+-
+ /* ------------------------------------------------------------------ */
+ /* 平铺台页面（会话马赛克：按优先级自动伸展卡片）                        */
+ /* ------------------------------------------------------------------ */
+ 
++/**
++ * @brief 创建 rAF 合帧渲染调度器（DEF-11：同帧多次宿主事件只重绘一次）
++ * @param render 实际重绘函数
++ * @return schedule() 请求重绘；cancel() 取消挂起回调（dispose 时调用）
++ */
++function createRenderScheduler(render: () => void): { schedule: () => void; cancel: () => void } {
++  let scheduled = false;
++  let rafId = 0;
++  return {
++    schedule() {
++      if (scheduled) return;
++      scheduled = true;
++      rafId = requestAnimationFrame(() => {
++        scheduled = false;
++        render();
++      });
++    },
++    cancel() {
++      if (rafId) cancelAnimationFrame(rafId);
++      scheduled = false;
++    },
++  };
++}
++
+ function buildCard(host: ControlUiHost, s: ControlUiSession, rank: number): HTMLElement {
+   const card = document.createElement("article");
+   card.className = `st-card rank${Math.min(rank, 5)}`;
+@@ -303,6 +345,8 @@ function mountTilerPage(
+   const syncTools = () => {
+     autoBtn.textContent = state.prefs.auto ? "自动布局：开" : "自动布局：关";
+     autoBtn.classList.toggle("on", state.prefs.auto);
++    // DEF-10：标明生效面——自动布局执行体在工作区替换表面
++    autoBtn.title = "自动布局作用于「平铺工作区」表面（Plugins → Advanced → Customize UI 可启用）";
+     layoutBtn.textContent = layoutLabel[state.prefs.layout];
+     root.dataset.layout = state.prefs.layout;
+   };
+@@ -331,33 +375,66 @@ function mountTilerPage(
+   container.append(root);
+   syncTools();
+ 
++  let slotOrder: string[] = [];
++  const slotSeen = new Set<string>();
++
+   const render = () => {
+-    const ranked = rankedSessions(host).slice(0, 24);
++    const ranked = rankedSessions(host);
++    const visible = ranked.slice(0, 24);
++    const visibleKeys = visible.map((s) => s.key);
++    const visibleSet = new Set(visibleKeys);
++    // 方案A（位置冻结，2026-12-04 小M拍板）：已见会话保持原槽位序；新会话按当前排名追加尾部；
++    // 评分只影响大小（rank class）与高亮，不影响卡片先后（DEF-R2 位置跳动修复）
++    for (const k of visibleKeys) {
++      if (!slotSeen.has(k)) {
++        slotSeen.add(k);
++        slotOrder.push(k);
++      }
++    }
++    // 防泄漏修剪：槽位序超长时丢弃不可见槽位（可见集 ≤24，阈值留足回访余量）
++    if (slotOrder.length > 128) {
++      slotOrder = slotOrder.filter((k) => visibleSet.has(k));
++      slotSeen.clear();
++      for (const k of slotOrder) slotSeen.add(k);
++    }
+     grid.textContent = "";
+-    if (!ranked.length) {
++    if (!visibleKeys.length) {
+       empty.textContent = "没有可展示的会话";
+       grid.append(empty);
+       return;
+     }
+-    ranked.forEach((s, i) => grid.append(buildCard(host, s, i)));
++    const rankOf = new Map<string, number>();
++    visible.forEach((s, i) => rankOf.set(s.key, i));
++    for (const key of slotOrder) {
++      if (!visibleSet.has(key)) continue;
++      const s = visible.find((x) => x.key === key);
++      if (s) grid.append(buildCard(host, s, rankOf.get(key) ?? 24));
++    }
+   };
+ 
+   render();
+ 
++  const scheduleRender = createRenderScheduler(render);
++
+   // 独立会话查询（带最后一条消息预览），与主名册合并后渲染
+   const sub = host.sessions.observe(
+     { includeLastMessage: true, includeDerivedTitles: true, limit: 60, archived: false },
+     (snapshot) => {
+       if (snapshot.result) extraRows = snapshot.result.sessions;
+-      render();
++      scheduleRender.schedule();
+     },
+   );
+ 
+-  const unsub = host.subscribe(() => render());
++  const unsub = host.subscribe(() => scheduleRender.schedule());
+   return { dispose: () => {
+     unsub();
+     sub.dispose();
++    scheduleRender.cancel();
+     root.remove();
++    // DEF-03：观察快照随页面生命周期释放；槽位序同页面生命周期（重开页面重新分配）
++    extraRows = [];
++    slotOrder = [];
++    slotSeen.clear();
+   } };
+ }
+ 
+@@ -365,7 +442,10 @@ function mountTilerPage(
+ /* 工作区替换：包裹内置视图 + 悬浮优先级 HUD + 输入观测                 */
+ /* ------------------------------------------------------------------ */
+ 
+-function mountHud(host: ControlUiHost): { el: HTMLElement; refresh: () => void; dispose: () => void } {
++function mountHud(
++  host: ControlUiHost,
++  getSessions?: () => readonly ControlUiSession[],
++): { el: HTMLElement; refresh: () => void; dispose: () => void } {
+   const el = document.createElement("aside");
+   el.className = "st-hud";
+ 
+@@ -378,6 +458,7 @@ function mountHud(host: ControlUiHost): { el: HTMLElement; refresh: () => void;
+   const syncAuto = () => {
+     autoBtn.textContent = state.prefs.auto ? "自动:开" : "自动:关";
+     autoBtn.classList.toggle("on", state.prefs.auto);
++    autoBtn.title = "自动布局作用于「平铺工作区」表面";
+   };
+   autoBtn.onclick = () => {
+     state.prefs.auto = !state.prefs.auto;
+@@ -393,7 +474,7 @@ function mountHud(host: ControlUiHost): { el: HTMLElement; refresh: () => void;
+   syncAuto();
+ 
+   const refresh = () => {
+-    const ranked = rankedSessions(host).slice(0, 6);
++    const ranked = rankedSessions(host, getSessions?.()).slice(0, 6);
+     list.textContent = "";
+     const dockKey = host.dock?.openSessionKey ?? null;
+     ranked.forEach((s, i) => {
+@@ -409,17 +490,21 @@ function mountHud(host: ControlUiHost): { el: HTMLElement; refresh: () => void;
+       name.className = "st-name";
+       name.textContent = `${i + 1}. ${sessionTitle(s)}`;
+       name.title = sessionTitle(s);
++      const shareEl = document.createElement("span");
++      shareEl.className = "st-hud-share";
++      shareEl.textContent = wallShares.size ? `${Math.round((wallShares.get(s.key) ?? 0) * 100)}%` : "";
++      shareEl.title = "零和平铺面积份额";
+       const front = document.createElement("button");
+       front.className = "st-mini";
+       front.textContent = "跟前";
+       front.title = "把该会话提到主位";
+-      front.onclick = () => {
++      front.onclick = (e) => {
++        // DEF-04：阻断冒泡（li.onclick 也会 openMain）；DEF-01：不伪造 typing 态（无输入不拉扯）
++        e.stopPropagation();
+         openMain(host, s);
+-        state.typingKey = s.key;
+-        state.typingAt = Date.now();
+       };
+       li.onclick = () => openMain(host, s);
+-      li.append(dot, name, front);
++      li.append(dot, name, shareEl, front);
+       list.append(li);
+     });
+     if (!ranked.length) {
+@@ -434,62 +519,535 @@ function mountHud(host: ControlUiHost): { el: HTMLElement; refresh: () => void;
+   return { el, refresh, dispose: () => el.remove() };
+ }
+ 
+-function mountWorkspaceReplacement(
+-  container: HTMLElement,
+-  context: ControlUiViewContext,
+-): { update: (ctx: ControlUiViewContext) => void; dispose: () => void } {
++/* ------------------------------------------------------------------ */
++/* R2：workspace 零和平铺墙（移植 Docs/workspace-tiler-demo.html）      */
++/* ------------------------------------------------------------------ */
++
++/** 最近交互的墙窗格 key（焦点保护：排名变化需移动时本轮推迟，demo 同式） */
++let wallFocusKey: string | null = null;
++/** 墙的零和份额（HUD 百分比数据源） */
++let wallShares = new Map<string, number>();
++
++type WallHooks = {
++  onOpenSession: (s: ControlUiSession) => void;
++  onDockSession: (s: ControlUiSession) => void;
++};
++
++/**
++ * @brief 创建 workspace 零和平铺墙：窗格只建一次永不重建，flex-grow=归一化评分（Σ=100%），
++ *        就地更新+平滑过渡；排名变化需移动窗格时，最近交互窗格本轮推迟（焦点保护）
++ * @param host 控制台宿主引用
++ * @param hooks 交互回调（聚焦/副屏）
++ * @return el 根节点；schedule() 请求重排（rAF 合帧）；dispose() 释放
++ */
++function mountSessionWall(
++  host: ControlUiHost,
++  getSessions: () => readonly ControlUiSession[],
++  opts: { dockAvailable: boolean } & WallHooks,
++): {
++  el: HTMLElement; schedule: () => void; dispose: () => void;
++} {
++  const el = document.createElement("div");
++  el.className = "st-wall";
++
++  const bar = document.createElement("div");
++  bar.className = "st-wall-bar";
++  const sumEl = document.createElement("span");
++  sumEl.className = "st-wall-sum";
++  sumEl.textContent = "Σ 份额 = 100%";
++  const modeSel = document.createElement("select");
++  modeSel.className = "st-mini";
++  modeSel.title = "平铺模式";
++  modeSel.innerHTML = `<option value="auto">自动（>6 会话分双行）</option><option value="single">单行平铺（按权重全展开）</option><option value="dual">双行平铺（上排=高权重）</option>`;
++  let mode: "auto" | "single" | "dual" = "auto";
++  modeSel.onchange = () => {
++    mode = (modeSel.value === "dual" ? "dual" : modeSel.value === "single" ? "single" : "auto");
++    schedule();
++  };
++  bar.append(sumEl, modeSel);
++
++  const rowsEl = document.createElement("div");
++  rowsEl.className = "st-wall-rows";
++  const rowA = document.createElement("div");
++  rowA.className = "st-wall-row";
++  const rowB = document.createElement("div");
++  rowB.className = "st-wall-row hidden";
++  rowsEl.append(rowA, rowB);
++  el.append(bar, rowsEl);
++
++  type PaneRec = {
++    pane: HTMLElement; badgesEl: HTMLElement; previewEl: HTMLElement; timeEl: HTMLElement;
++    lastGrow: number; lastBadgeSig: string; lastPreview: string;
++  };
++  const paneMap = new Map<string, PaneRec>();
++  const slotOrder: string[] = [];
++  const slotSeen = new Set<string>();
++  let queued = false;
++
++  const containsActive = (el0: HTMLElement): boolean => {
++    try {
++      return !!(document.activeElement && el0.contains(document.activeElement));
++    } catch {
++      return false;
++    }
++  };
++
++  const ensurePane = (s: ControlUiSession): PaneRec => {
++    const existing = paneMap.get(s.key);
++    if (existing) return existing;
++    const pane = document.createElement("div");
++    pane.className = "st-pane";
++    const head = document.createElement("div");
++    head.className = "st-pane-head";
++    const dot = document.createElement("span");
++    dot.className = "st-dot";
++    const nameEl = document.createElement("span");
++    nameEl.className = "st-pane-name";
++    nameEl.textContent = sessionTitle(s);
++    const badgesEl = document.createElement("span");
++    head.append(dot, nameEl, badgesEl);
++    const previewEl = document.createElement("div");
++    previewEl.className = "st-pane-preview";
++    previewEl.textContent = "（暂无消息）";
++    const foot = document.createElement("div");
++    foot.className = "st-pane-foot";
++    const timeEl = document.createElement("span");
++    timeEl.className = "st-time";
++    const openBtn = document.createElement("button");
++    openBtn.className = "st-pane-open";
++    openBtn.textContent = "聚焦";
++    openBtn.title = "聚焦该会话并打开真实聊天";
++    const dockBtn = document.createElement("button");
++    dockBtn.className = "st-pane-dock";
++    dockBtn.textContent = "副屏";
++    dockBtn.title = opts.dockAvailable ? "在副屏打开该会话" : "当前连接不支持副屏";
++    if (!opts.dockAvailable) (dockBtn as HTMLButtonElement).disabled = true;
++    foot.append(timeEl, openBtn, dockBtn);
++    pane.append(head, previewEl, foot);
++
++    pane.addEventListener("mousedown", (e) => {
++      if ((e.target as HTMLElement | null)?.tagName === "BUTTON") return;
++      wallFocusKey = s.key;
++      schedule();
++    });
++    openBtn.onclick = (e) => {
++      e.stopPropagation();
++      opts.onOpenSession(s);
++    };
++    dockBtn.onclick = (e) => {
++      e.stopPropagation();
++      opts.onDockSession(s);
++    };
++
++    const rec: PaneRec = { pane, badgesEl, previewEl, timeEl, lastGrow: -1, lastBadgeSig: "", lastPreview: "" };
++    paneMap.set(s.key, rec);
++    return rec;
++  };
++
++  const relayout = () => {
++    const ranked = rankedSessions(host, getSessions());
++    const visible = ranked.slice(0, 12);
++    const visibleKeys = visible.map((s) => s.key);
++    const visibleSet = new Set(visibleKeys);
++    // 位置冻结（2026-12-04 小M二次确认）：墙窗格顺序永不因评分变化——
++    // 已见会话保持原槽位序；新会话按当前排名追加尾部；消失回收；评分只改面积（份额）与高亮
++    for (const k of visibleKeys) {
++      if (!slotSeen.has(k)) {
++        slotSeen.add(k);
++        slotOrder.push(k);
++      }
++    }
++    if (slotOrder.length > 128) {
++      const kept = slotOrder.filter((k) => visibleSet.has(k));
++      slotOrder.splice(0, slotOrder.length, ...kept);
++      slotSeen.clear();
++      for (const k of slotOrder) slotSeen.add(k);
++    }
++    const list = slotOrder
++      .filter((k) => visibleSet.has(k))
++      .map((k) => visible.find((s) => s.key === k))
++      .filter((s): s is ControlUiSession => !!s);
++    // 零和份额：归一 + 8% 保底削峰后再归一（demo 同式，严格 Σ=100%）；份额与顺序解耦
++    const now = Date.now();
++    const selectedKey = host.sessions.selectedKey;
++    const scores = list.map((s) => Math.max(score(s, selectedKey, now), 1));
++    const sum = scores.reduce((a, b) => a + b, 0);
++    let shares = scores.map((v) => Math.max(v / sum, 0.08));
++    const sum2 = shares.reduce((a, b) => a + b, 0);
++    shares = shares.map((v) => v / sum2);
++    wallShares = new Map();
++    list.forEach((s, i) => wallShares.set(s.key, shares[i] ?? 0));
++
++    const effMode = mode === "auto" ? (list.length > 6 ? "dual" : "single") : mode;
++    const groups: Array<[HTMLElement, ControlUiSession[], number[]]> =
++      effMode === "dual"
++        ? [
++            [rowA, list.slice(0, Math.ceil(list.length / 2)), shares.slice(0, Math.ceil(list.length / 2))],
++            [rowB, list.slice(Math.ceil(list.length / 2)), shares.slice(Math.ceil(list.length / 2))],
++          ]
++        : [[rowA, list, shares]];
++    rowB.classList.toggle("hidden", effMode !== "dual");
++
++    groups.forEach(([containerEl, group]) => group.forEach((s) => ensurePane(s)));
++    let anyDeferred = false;
++    groups.forEach(([containerEl, group, groupShares]) => {
++      group.forEach((s, i) => {
++        const p = ensurePane(s);
++        const share = groupShares[i] ?? 0;
++        const nextPane = group[i + 1] ? (paneMap.get(group[i + 1].key)?.pane ?? null) : null;
++        const needMove =
++          p.pane.parentNode !== containerEl ||
++          p.pane.nextElementSibling !== (nextPane && nextPane.parentNode === containerEl ? nextPane : null);
++        if (needMove) {
++          // 焦点保护：最近交互/含焦点的窗格本轮推迟移动，失焦后补齐（demo 同式）
++          if (wallFocusKey === s.key || containsActive(p.pane)) {
++            anyDeferred = true;
++          } else {
++            containerEl.insertBefore(p.pane, nextPane && nextPane.parentNode === containerEl ? nextPane : null);
++          }
++        }
++        const grow = Math.round(share * 1000);
++        if (p.lastGrow !== grow) {
++          p.pane.style.flexGrow = String(grow);
++          p.lastGrow = grow;
++        }
++        const slim = share < 0.13;
++        p.pane.classList.toggle("slim", slim);
++        p.pane.classList.toggle("running", isActive(s));
++        const focused = s.key === selectedKey || wallFocusKey === s.key;
++        p.pane.classList.toggle("focused", focused);
++        const sig = `${focused ? "F" : ""}${isActive(s) ? "W" : ""}${Math.round(share * 100)}`;
++        if (p.lastBadgeSig !== sig) {
++          p.lastBadgeSig = sig;
++          p.badgesEl.textContent = "";
++          if (focused) {
++            const b = document.createElement("span");
++            b.className = "st-pane-badge";
++            b.textContent = "聚焦";
++            p.badgesEl.append(b);
++          }
++          if (isActive(s)) {
++            const b = document.createElement("span");
++            b.className = "st-pane-badge work";
++            b.textContent = "工作中";
++            p.badgesEl.append(b);
++          }
++          const pc = document.createElement("span");
++          pc.className = slim ? "st-pane-badge muted" : "st-pane-badge st-pane-share";
++          pc.textContent = `${Math.round(share * 100)}%`;
++          p.badgesEl.append(pc);
++        }
++        const previewText = s.lastMessagePreview || s.lastAssistantMessage?.text || "";
++        if (p.lastPreview !== previewText) {
++          p.previewEl.textContent = previewText || "（暂无消息）";
++          p.lastPreview = previewText;
++        }
++        p.timeEl.textContent = relativeTime(s);
++      });
++    });
++    // 离榜会话的窗格从 DOM 移除（paneMap 保留：回来时节点复用，位置语义连续）
++    const keepKeys = new Set(list.map((s) => s.key));
++    for (const [key, rec] of paneMap) {
++      if (!keepKeys.has(key) && rec.pane.parentNode) rec.pane.remove();
++    }
++    if (anyDeferred) setTimeout(() => schedule(), 600);
++    sumEl.textContent = `Σ 份额 = ${Math.round(list.reduce((t, s0) => t + (wallShares.get(s0.key) ?? 0), 0) * 100)}%`;
++  };
++
++  const schedule = () => {
++    if (queued) return;
++    queued = true;
++    requestAnimationFrame(() => {
++      queued = false;
++      relayout();
++    });
++  };
++
++  const dispose = () => {
++    queued = false;
++    paneMap.clear();
++    slotOrder.length = 0;
++    slotSeen.clear();
++    el.remove();
++  };
++
++  relayout();
++  return { el, schedule, dispose };
++}
++
++
++/* ------------------------------------------------------------------ */
++/* R2：会话列表页零和平铺墙（替换宿主 session-list surface）             */
++/* ------------------------------------------------------------------ */
++
++type SessionListProps = {
++  sessions: readonly ControlUiSession[];
++  [k: string]: unknown;
++};
++
++/**
++ * @brief 会话列表页替换视图：零和平铺墙（位置冻结 + 面积=优先级）
++ * @param container 宿主挂载容器
++ * @param context 视图上下文（props.sessions 为宿主提供的当前会话列表）
++ * @return update/dispose 生命周期句柄
++ */
++/* ------------------------------------------------------------------ */
++/* R3：workspace split 列宽管理器（结合宿主真实 div 布局）              */
++/* ------------------------------------------------------------------ */
++
++/**
++ * @brief 监听宿主 chat-split-view 列结构，按「活跃列优先」自动分配列宽
++ *        位置冻结：列序/格序永不改变，只调 style.width；点击哪列哪格，那列自动变宽（鼠标行为驱动）
++ * @param scope 内置工作区容器（split 列的祖先）
++ * @return dispose 解除监听并清除管理样式
++ */
++function mountSplitLayoutManager(scope: HTMLElement): { dispose: () => void } {
++  const MIN_COL = 260;
++  let lastSig = "";
++  let queued = false;
++  let rafId = 0;
++  /** 最近鼠标按下的列（宿主 --active 不随点击变化，自己监听真实鼠标行为） */
++  let lastCol: HTMLElement | null = null;
++
++  const apply = () => {
++    if (lastCol && !lastCol.isConnected) lastCol = null;
++    const cols = Array.from(scope.querySelectorAll<HTMLElement>(".chat-split-view__column"));
++    if (cols.length < 2) return; // 单列无需管理
++    // 基准 = 容器宽度（与列宽解耦，避免以被改写的列宽为基准产生复利膨胀）；列间 gap 从计算样式读取
++    const layoutEl = (cols[0].parentElement as HTMLElement) ?? scope;
++    const total = layoutEl.getBoundingClientRect().width;
++    let gap = 0;
++    if (cols.length > 1) {
++      const gapStr = getComputedStyle(layoutEl).columnGap || getComputedStyle(layoutEl).gap;
++      const gapNum = parseFloat(gapStr);
++      gap = Number.isFinite(gapNum) ? gapNum * (cols.length - 1) : 0;
++    }
++    const budget = total - gap;
++    if (!budget || !Number.isFinite(budget) || budget <= 0) return;
++    // 评分：最近点过的列 +100，含宿主活跃格的列 +10，其余 1 —— 鼠标行为驱动面积
++    const scored = cols.map((c) => ({
++      v: (lastCol === c ? 100 : 0) + (c.querySelector(".chat-split-view__cell--active") ? 10 : 0) + 1,
++    }));
++    const sum = scored.reduce((a, x) => a + x.v, 0);
++    let alloc = scored.map((x) => Math.max((budget * x.v) / sum, MIN_COL));
++    const allocSum = alloc.reduce((a, b) => a + b, 0);
++    alloc = alloc.map((v) => (v / allocSum) * budget);
++    const sig = alloc.map((v) => Math.round(v)).join(",");
++    if (sig === lastSig) return; // 宽度未变不写样式（避免与框架互相触发）
++    lastSig = sig;
++    cols.forEach((c, i) => {
++      c.style.width = `${Math.round(alloc[i])}px`;
++      c.style.flex = "none";
++    });
++  };
++
++  const schedule = () => {
++    if (queued) return;
++    queued = true;
++    rafId = requestAnimationFrame(() => {
++      queued = false;
++      apply();
++    });
++  };
++
++  const onMouseDown = (e: MouseEvent) => {
++    const col = (e.target as HTMLElement | null)?.closest<HTMLElement>(".chat-split-view__column");
++    if (col && col !== lastCol) {
++      lastCol = col;
++      schedule();
++    }
++  };
++
++  // 结构/active-class 变化 + 鼠标行为都触发重排；我们自己改的 style 不在监听范围，避免自触发循环
++  const obs = new MutationObserver(schedule);
++  obs.observe(scope, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
++  scope.addEventListener("mousedown", onMouseDown, true);
++  schedule();
++  return {
++    dispose() {
++      obs.disconnect();
++      scope.removeEventListener("mousedown", onMouseDown, true);
++      if (rafId) cancelAnimationFrame(rafId);
++      scope.querySelectorAll<HTMLElement>(".chat-split-view__column").forEach((c) => {
++        c.style.width = "";
++        c.style.flex = "";
++      });
++    },
++  };
++}
++
++/**
++ * @brief workspace 替换视图：零和平铺墙（README 原定目标：总面积恒定、份额随行为、
++ *        位置冻结、无横向滚动）+ 可切换真实聊天视图（点窗格聚焦进入，可切回）
++ */
++function mountWorkspaceWallView(container: HTMLElement, context: ControlUiViewContext): {
++  update?: (ctx: ControlUiViewContext) => void; dispose: () => void;
++} {
+   const host = context.host;
++  let disposed = false;
++
++  const wall = mountSessionWall(host, () => host.sessions.rows, {
++    dockAvailable: !!host.dock,
++    onOpenSession: (s) => {
++      host.sessions.open({ sessionKey: s.key, agentId: resolveAgentId(host, s) });
++      setView("chat");
++    },
++    onDockSession: (s) => {
++      if (host.dock) {
++        host.dock.openSession({
++          sessionKey: s.key,
++          agentId: resolveAgentId(host, s),
++          label: sessionTitle(s),
++        });
++      }
++    },
++  });
++  const hud = mountHud(host);
+ 
+-  const wrapper = document.createElement("div");
+-  wrapper.className = "st-workspace";
+   const inner = document.createElement("div");
+   inner.className = "st-workspace-inner";
+-  wrapper.append(inner);
+-  container.append(wrapper);
+-
+-  // 内置工作区继续挂在 inner 里，聊天状态/会话归属保持不变
+-  const disposeDefault = context.mountDefault(inner);
+-
+-  // 输入观测：focusin 命中输入控件即认为"该会话正在输入"
+-  const onFocusIn = (event: FocusEvent) => {
+-    const target = event.target as HTMLElement | null;
+-    if (!target) return;
+-    const tag = target.tagName;
+-    const editable = tag === "TEXTAREA" || tag === "INPUT" || target.isContentEditable;
+-    if (!editable) return;
+-    state.typingKey = host.sessions.selectedKey;
+-    state.typingAt = Date.now();
+-    autoTick(host);
+-    hud.refresh();
+-  };
+-  container.addEventListener("focusin", onFocusIn, true);
++  const chatBar = document.createElement("div");
++  chatBar.className = "st-chatmode-bar";
++  const backBtn = document.createElement("button");
++  backBtn.className = "st-mini st-wall-back";
++  backBtn.textContent = "\u2190 \u8fd4\u56de\u5e73\u94fa\u5899";
++  backBtn.onclick = () => setView("wall");
++  const chatHint = document.createElement("span");
++  chatHint.className = "st-wall-sum";
++  chatHint.textContent = "\u771f\u5b9e\u804a\u5929\u89c6\u56fe\uff08\u6b63\u5728\u7f16\u8f91\u7684\u4f1a\u8bdd\uff09";
++
++  container.append(wall.el, chatBar, inner);
++  let disposeDefault: () => void;
++  try {
++    disposeDefault = context.mountDefault(inner);
++  } catch (err) {
++    container.textContent = "";
++    throw err;
++  }
+ 
+-  const hud = mountHud(host);
+-  wrapper.append(hud.el);
++  function setView(v: "wall" | "chat") {
++    wall.el.style.display = v === "wall" ? "flex" : "none";
++    chatBar.style.display = v === "chat" ? "flex" : "none";
++    inner.style.display = v === "chat" ? "flex" : "none";
++  }
++  setView("wall");
+ 
+-  let unsub: (() => void) | null = host.subscribe(() => {
+-    autoTick(host);
+-    hud.refresh();
++  const hudSchedule = createRenderScheduler(() => hud.refresh());
++  const sub = host.sessions.observe(
++    { includeLastMessage: true, includeDerivedTitles: true, limit: 60, archived: false },
++    (snapshot) => {
++      if (snapshot.result) extraRows = snapshot.result.sessions;
++      if (disposed) return;
++      wall.schedule();
++      hudSchedule.schedule();
++    },
++  );
++  const unsub = host.subscribe(() => {
++    if (disposed) return;
++    wall.schedule();
++    hudSchedule.schedule();
+   });
+ 
+-  const update = (ctx: ControlUiViewContext) => {
+-    autoTick(host);
+-    hud.refresh();
++  return {
++    update() {
++      if (disposed) return;
++      wall.schedule();
++      hudSchedule.schedule();
++    },
++    dispose() {
++      disposed = true;
++      sub.dispose();
++      unsub();
++      wall.dispose();
++      hudSchedule.cancel();
++      hud.dispose();
++      disposeDefault();
++      container.textContent = "";
++    },
+   };
++}
+ 
+-  const dispose = () => {
+-    unsub?.();
+-    unsub = null;
+-    container.removeEventListener("focusin", onFocusIn, true);
+-    hud.dispose();
+-    disposeDefault();
+-    wrapper.remove();
++
++/**
++ * @brief workspace 替换视图：保留宿主内置 split 布局原样展示，叠加列宽管理器
++ */
++function mountWorkspaceManaged(container: HTMLElement, context: ControlUiViewContext): {
++  update?: (ctx: ControlUiViewContext) => void; dispose: () => void;
++} {
++  const inner = document.createElement("div");
++  inner.className = "st-workspace-inner";
++  container.append(inner);
++
++  let disposeDefault: () => void;
++  try {
++    disposeDefault = context.mountDefault(inner);
++  } catch (err) {
++    container.remove();
++    throw err;
++  }
++
++  const layout = mountSplitLayoutManager(inner);
++
++  return {
++    update() {
++      layout; // 数据更新由宿主自身响应；管理器靠 MutationObserver 自驱
++    },
++    dispose() {
++      layout.dispose();
++      disposeDefault();
++      container.textContent = "";
++    },
+   };
++}
+ 
+-  // 挂载即先跑一轮自动布局
+-  queueMicrotask(() => autoTick(host));
++function mountSessionListWall(
++  container: HTMLElement,
++  context: ControlUiViewContext<SessionListProps>,
++): { update: (ctx: ControlUiViewContext<SessionListProps>) => void; dispose: () => void } {
++  const host = context.host;
++  let ctx = context;
++  let disposed = false;
++  const getSessions = () => ctx.props?.sessions ?? [];
++
++  const hud = mountHud(host, getSessions);
++  const wall = mountSessionWall(host, getSessions, {
++    dockAvailable: !!host.dock,
++    onOpenSession: (s) => {
++      host.sessions.open({ sessionKey: s.key, agentId: resolveAgentId(host, s) });
++    },
++    onDockSession: (s) => {
++      if (host.dock) {
++        host.dock.openSession({
++          sessionKey: s.key,
++          agentId: resolveAgentId(host, s),
++          label: sessionTitle(s),
++        });
++      }
++    },
++  });
+ 
+-  return { update, dispose };
++  const refresh = () => {
++    if (disposed) return;
++    wall.schedule();
++    hud.refresh();
++  };
++  const unsub = host.subscribe(refresh);
++  container.append(wall.el, hud.el);
++  wall.schedule();
++  hud.refresh();
++
++  return {
++    update(newCtx) {
++      ctx = newCtx;
++      refresh();
++    },
++    dispose() {
++      disposed = true;
++      unsub();
++      wall.dispose();
++      hud.dispose();
++    },
++  };
+ }
+ 
+ /* ------------------------------------------------------------------ */
+@@ -499,32 +1057,74 @@ function mountWorkspaceReplacement(
+ export default defineControlUiPlugin({
+   id: "session-tiler",
+   activate(host: ControlUiHost) {
++    // 模块态全量重置（OBS-08/DEF-01：跨激活不留 typing 态/观测缓存；R2：墙份额/焦点）
+     extraRows = [];
++    wallShares = new Map();
++    wallFocusKey = null;
++
++    /**
++     * @brief 单项注册容错（DEF-08：一项失败不阻断其余注册面）
++     * @param label 注册面名称（用于诊断日志）
++     * @param fn 注册调用
++     * @return dispose 或 null（失败时）
++     */
++    const safeRegister = (label: string, fn: () => () => void): (() => void) | null => {
++      try {
++        return fn();
++      } catch (err) {
++        console.warn(`[session-tiler] register ${label} failed:`, err);
++        return null;
++      }
++    };
+ 
+     // 侧边栏入口
+-    const disposeNav = host.ui.registerNavigation({
++    const disposeNav = safeRegister("navigation", () => host.ui.registerNavigation({
+       id: "tiler",
+       label: "平铺台",
+       page: { id: "tiler" },
+       icon: "activity",
+-    });
++    }));
+ 
+-    const disposePage = host.ui.registerPage({
++    const disposePage = safeRegister("page", () => host.ui.registerPage({
+       id: "tiler",
+       label: "平铺台",
+       mount: mountTilerPage,
+-    });
+-
+-    // 工作区替换：自动化 div 布局调整的主体
+-    const disposeReplacement = host.ui.registerReplacement({
++    }));
++
++    // R2：会话列表页——零和平铺墙
++    const disposeReplacement = safeRegister("session-list", () => host.ui.registerReplacement({
++      id: "tiler-session-list",
++      surface: "session-list",
++      label: "平铺会话墙",
++      mount: mountSessionListWall,
++    }));
++
++    // R3 结论（2026-12-05）：宿主 split 列宽由框架响应式状态管理（flex-grow），SDK 无编排 API，
++    // DOM 注入会被重渲染覆盖——DOM 级 split 管理不可行（见 HOST-SEMANTICS.md），故 R4 改由插件自绘窗格墙承载原定需求
++    // R4（2026-12-05 小M重申原定需求）：workspace 表面 = 零和平铺墙（README 原定目标：总面积恒定，
++    // 份额随行为；无横向滚动；工作窗格大闲置窗格小；位置冻结）
++    const disposeWorkspace = safeRegister("workspace", () => host.ui.registerReplacement({
+       id: "tiler-workspace",
+       surface: "workspace",
+-      label: "平铺工作区",
+-      mount: mountWorkspaceReplacement,
+-    });
++      label: "平铺会话墙",
++      mount: mountWorkspaceWallView,
++    }));
++
++    // 启用替换视图（注册≠启用，需 selectReplacement 选择才挂载；
++    // 同一 tick 调用会被宿主异步注册队列吞掉 → 延后 + 重试）
++    const enableReplacements = (attempt = 0) => {
++      try {
++        host.ui.selectReplacement?.("session-list", "tiler-session-list");
++        host.ui.selectReplacement?.("workspace", "tiler-workspace");
++      } catch (err) {
++        console.warn("[session-tiler] enable replacements failed:", err);
++      }
++      if (attempt < 3) setTimeout(() => enableReplacements(attempt + 1), 500 * (attempt + 1));
++    };
++    queueMicrotask(() => enableReplacements());
+ 
+     // 会话右键动作：直接进副屏
+-    const disposeAction = host.ui.registerAction({
++    const disposeAction = safeRegister("action", () => host.ui.registerAction({
+       id: "dock-session",
+       label: "在副屏打开",
+       placement: "session",
+@@ -533,18 +1133,25 @@ export default defineControlUiPlugin({
+         if (ctx.session && host.dock) {
+           host.dock.openSession({
+             sessionKey: ctx.session.key,
+-            agentId: ctx.session.agentId ?? host.agents.selectedId ?? "",
++            agentId: resolveAgentId(host, ctx.session),
+             label: sessionTitle(ctx.session),
+           });
+         }
+       },
+-    });
++    }));
+ 
++    /**
++     * @brief 逆序容错清理（DEF-08：单项 dispose 失败不阻断其余清理）
++     */
+     return () => {
+-      disposeNav();
+-      disposePage();
+-      disposeReplacement();
+-      disposeAction();
++      const all = [disposeWorkspace, disposeAction, disposeReplacement, disposePage, disposeNav];
++      for (let i = all.length - 1; i >= 0; i--) {
++        try {
++          all[i]?.();
++        } catch (err) {
++          console.warn("[session-tiler] dispose step failed:", err);
++        }
++      }
+     };
+   },
+ });

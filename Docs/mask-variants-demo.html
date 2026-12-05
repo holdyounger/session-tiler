@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-variant="a">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Session Tiler · 蒙版方案 v2</title>
+<style>
+  /* ============ 0. 主题变量（深色默认 / 浅色可切） ============
+     色板纪律：一条中性 ramp + 状态色语义化（绿=工作 橙=待动 红=出错 蓝=聚焦/用户）
+     蒙版底色一律实心色或同色系渐变，无毛玻璃叠加 */
+  :root {
+    --bg:#121418; --panel:#1b1e24; --panel2:#22262e; --panel-hover:#1e222a;
+    --border: rgba(231,233,238,.08); --border-strong: rgba(231,233,238,.16);
+    --text:#e4e6ea; --muted:rgba(228,230,234,.52); --faint:rgba(228,230,234,.34);
+    --accent:#4f8cff; --accent-dim:rgba(79,140,255,.14);
+    --green:#4caf50; --warn:#ffb74d; --red:#ef5350;
+    --bar-track: rgba(228,230,234,.10); --bar-fill:#8a93a6;
+    --user-ink:#9cc0ff;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+    --ease: cubic-bezier(.22,.8,.3,1);
+    --t-fast: 150ms; --t-fade: 220ms;
+  }
+  html[data-theme="light"] {
+    --bg:#f2f3f6; --panel:#ffffff; --panel2:#eef0f4; --panel-hover:#f7f8fa;
+    --border: rgba(22,26,34,.10); --border-strong: rgba(22,26,34,.18);
+    --text:#24292f; --muted:rgba(36,41,47,.56); --faint:rgba(36,41,47,.36);
+    --accent-dim:rgba(79,140,255,.12);
+    --bar-track: rgba(36,41,47,.10); --bar-fill:#6b7280;
+    --user-ink:#2b6ae3;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13.5px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; overflow: hidden; }
+
+  /* ============ 1. 骨架：顶栏 / 平铺区 / 底部说明区 ============ */
+  #app { display: flex; flex-direction: column; height: 100vh; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  header h1 { margin: 0; font-size: 1.02em; font-weight: 600; }
+  header .sub { color: var(--muted); font-size: .76em; }
+  button, select { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--border-strong); background: transparent; color: inherit; font: inherit; cursor: pointer; transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+  button svg { flex: none; opacity: .85; }
+  button.on { background: var(--accent-dim); border-color: rgba(79,140,255,.4); color: var(--user-ink); }
+  button:hover, select:hover { border-color: var(--accent); }
+  button:focus-visible, select:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+  .spacer { flex: 1; }
+  .sum { color: var(--muted); font-size: .76em; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* 蒙版方案切换器（分段控件） */
+  .vswitch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border-strong); border-radius: 8px; }
+  .vbtn { border: none; background: transparent; padding: 4px 10px; border-radius: 6px; font-size: .82em; color: var(--muted); }
+  .vbtn .vkey { font-family: var(--mono); font-size: .9em; opacity: .7; margin-right: 4px; }
+  .vbtn.on { background: var(--accent-dim); color: var(--user-ink); border: none; }
+
+  #tiles { flex: 1; display: flex; gap: 8px; padding: 12px; min-height: 0; overflow: auto; }
+  .col { display: flex; flex-direction: column; gap: 8px; flex: 1 1 0; min-width: 88px; min-height: 0; }
+  .colhead { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel2); }
+  .colname { flex: 1; min-width: 0; font-family: var(--mono); font-size: .72em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .colhead button { padding: 1px 6px; font-size: .78em; }
+  .cells { flex: 1 1 0; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; }
+
+  /* ============ 2. 窗格与原内容（蒙版之下，聚焦/hover 透气时可见） ============ */
+  .pane { position: relative; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; flex: 1 1 0; min-width: 0; min-height: 80px;
+    transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+  .pane.focused { border-color: rgba(79,140,255,.65); }
+  .pane:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+  .phead { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel2); flex: 0 0 auto; min-height: 32px; }
+  .phead .xbtn { flex: none; padding: 0 6px; font-size: .82em; color: var(--muted); }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: rgba(228,230,234,.22); transition: background-color var(--t-fast) var(--ease); }
+  .pname { flex: 1; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .84em; }
+  .badge { flex: none; font-size: .64em; padding: 2px 6px; border-radius: 4px; background: var(--accent-dim); color: var(--user-ink); white-space: nowrap; }
+  .badge.work { background: rgba(76,175,80,.14); color: #7fd087; }
+  .badge.share { font-family: var(--mono); font-variant-numeric: tabular-nums; min-width: 34px; text-align: center; background: var(--bar-track); color: var(--muted); }
+  html[data-theme="light"] .badge.work { color: #1f7a24; }
+  .msgs { flex: 1 1 0; min-height: 0; overflow: hidden auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .msg { max-width: 92%; padding: 4px 10px; border-radius: 8px; background: var(--panel2); font-size: .82em; white-space: pre-wrap; word-break: break-word; }
+  .msg.user { align-self: flex-end; background: rgba(79,140,255,.18); }
+  .msg.sys { align-self: center; color: var(--muted); font-size: .7em; background: transparent; padding: 0; }
+  .pinput { display: flex; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--border); flex: 0 0 auto; }
+  .pinput input { flex: 1; min-width: 0; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--bg); color: inherit; font: inherit; transition: border-color var(--t-fast) var(--ease); }
+  .pinput input:focus { outline: none; border-color: var(--accent); }
+  .pinput button { padding: 3px 9px; font-size: .82em; }
+
+  /* ============ 3. 状态语义（点 / 边框 / 蒙版实心底色 token） ============
+     判定沿用产品语义：err > work > reply > waityou > idle */
+  .pane[data-state="work"] .dot { background: var(--green); }
+  .pane[data-state="reply"] .dot, .pane[data-state="waityou"] .dot { background: var(--warn); }
+  .pane[data-state="err"] .dot { background: var(--red); }
+  .pane.running .dot { animation: pulse 1.6s var(--ease) infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  .pane[data-state="work"]:not(.focused) { border-color: rgba(76,175,80,.35); }
+  .pane[data-state="reply"]:not(.focused), .pane[data-state="waityou"]:not(.focused) { border-color: rgba(255,183,77,.38); }
+  .pane[data-state="err"]:not(.focused) { border-color: rgba(239,83,80,.38); }
+  html[data-theme="light"] .pane[data-state="work"]:not(.focused) { border-color: rgba(56,142,60,.40); }
+  html[data-theme="light"] .pane[data-state="reply"]:not(.focused), html[data-theme="light"] .pane[data-state="waityou"]:not(.focused) { border-color: rgba(224,150,26,.42); }
+  html[data-theme="light"] .pane[data-state="err"]:not(.focused) { border-color: rgba(220,70,66,.42); }
+
+  /* 蒙版状态 token：实心底色（深浅两套 × 五态） */
+  .pmask { --mask-bg:#1b1e24; --mask-bg2:#171a20; --st-ink:#a6adbb; --st-soft:rgba(228,230,234,.08); --st-line:rgba(228,230,234,.16); }
+  .pane[data-state="work"] .pmask { --mask-bg:#1b251e; --mask-bg2:#16211a; --st-ink:#7fd087; --st-soft:rgba(76,175,80,.14); --st-line:rgba(76,175,80,.42); }
+  .pane[data-state="reply"] .pmask { --mask-bg:#272217; --mask-bg2:#211d12; --st-ink:#ffd08a; --st-soft:rgba(255,183,77,.15); --st-line:rgba(255,183,77,.45); }
+  .pane[data-state="waityou"] .pmask { --mask-bg:#232115; --mask-bg2:#1e1c10; --st-ink:#f2c47e; --st-soft:rgba(255,183,77,.10); --st-line:rgba(255,183,77,.32); }
+  .pane[data-state="err"] .pmask { --mask-bg:#2a1c1c; --mask-bg2:#241616; --st-ink:#ff9e97; --st-soft:rgba(239,83,80,.14); --st-line:rgba(239,83,80,.42); }
+  /* 聚焦窗格闲置蒙版：半透明 + accent 蓝细边框（与普通闲置蒙版区分） */
+  .pane.st-focus-idle .pmask { opacity: .38; box-shadow: inset 0 0 0 1px rgba(79,140,255,.4); }
+  .pane.st-focus-idle .pm-head::after { content: "已闲置" var(--idle-for, ""); font-size: 9px; color: rgba(79,140,255,.75); margin-left: 4px; }
+  html[data-theme="light"] .pane.st-focus-idle .pmask { box-shadow: inset 0 0 0 1px rgba(79,140,255,.45); }
+  /* 聚焦闲置方案变体：f1 半透明蒙版（默认）| f2 内容淡化（kitty/iTerm2 词汇）| f3 呼吸边框+闲置计时 */
+  body[data-fidle="f2"] .pane.st-focus-idle .pmask { display: none; }
+  body[data-fidle="f2"] .pane.st-focus-idle > *:not(.pmask) { filter: brightness(.55) saturate(.55); }
+  .pane > *:not(.pmask) { transition: filter .35s ease; }
+  body[data-fidle="f3"] .pane.st-focus-idle .pmask { animation: stIdleBreath 2.4s ease-in-out infinite; }
+  @keyframes stIdleBreath { 0%,100% { opacity: .38; box-shadow: inset 0 0 0 1px rgba(79,140,255,.4); } 50% { opacity: .16; box-shadow: inset 0 0 0 2px rgba(79,140,255,.6); } }
+  .fbtn { font-size: 11px; padding: 2px 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,.12); background: transparent; color: #9aa2b1; cursor: pointer; }
+  .fbtn.on { color: #dfe3ea; border-color: rgba(79,140,255,.55); background: rgba(79,140,255,.12); }
+  html[data-theme="light"] .pmask { --mask-bg:#f4f5f7; --mask-bg2:#eef0f3; --st-ink:#5b6270; --st-soft:rgba(36,41,47,.07); --st-line:rgba(36,41,47,.18); }
+  html[data-theme="light"] .pane[data-state="work"] .pmask { --mask-bg:#edf4ee; --mask-bg2:#e4efe6; --st-ink:#1f7a24; --st-soft:rgba(76,175,80,.12); --st-line:rgba(56,142,60,.40); }
+  html[data-theme="light"] .pane[data-state="reply"] .pmask { --mask-bg:#fbf3e2; --mask-bg2:#f8ecd6; --st-ink:#9a6a10; --st-soft:rgba(255,183,77,.16); --st-line:rgba(224,150,26,.42); }
+  html[data-theme="light"] .pane[data-state="waityou"] .pmask { --mask-bg:#faf2df; --mask-bg2:#f6ecd2; --st-ink:#9a6a10; --st-soft:rgba(255,183,77,.10); --st-line:rgba(224,150,26,.30); }
+  html[data-theme="light"] .pane[data-state="err"] .pmask { --mask-bg:#fbeeee; --mask-bg2:#f7e5e5; --st-ink:#b3362f; --st-soft:rgba(239,83,80,.12); --st-line:rgba(220,70,66,.40); }
+  /* 方案 B：整板热力底色（同色系，饱和度更高） */
+  [data-variant="b"] .pmask { --mask-bg:#232830; --mask-bg2:#1e232b; }
+  [data-variant="b"] .pane[data-state="work"] .pmask { --mask-bg:#1e3024; --mask-bg2:#182a1e; }
+  [data-variant="b"] .pane[data-state="reply"] .pmask { --mask-bg:#332a14; --mask-bg2:#2c2410; }
+  [data-variant="b"] .pane[data-state="waityou"] .pmask { --mask-bg:#2f2713; --mask-bg2:#292210; }
+  [data-variant="b"] .pane[data-state="err"] .pmask { --mask-bg:#361d1d; --mask-bg2:#2e1818; }
+  html[data-theme="light"] [data-variant="b"] .pmask { --mask-bg:#e9ebef; --mask-bg2:#e2e5ea; }
+  html[data-theme="light"] [data-variant="b"] .pane[data-state="work"] .pmask { --mask-bg:#dfefe2; --mask-bg2:#d5e9d9; }
+  html[data-theme="light"] [data-variant="b"] .pane[data-state="reply"] .pmask { --mask-bg:#f8ead0; --mask-bg2:#f4e2c0; }
+  html[data-theme="light"] [data-variant="b"] .pane[data-state="waityou"] .pmask { --mask-bg:#f7e9cf; --mask-bg2:#f3e1bd; }
+  html[data-theme="light"] [data-variant="b"] .pane[data-state="err"] .pmask { --mask-bg:#f8e4e4; --mask-bg2:#f4d9d9; }
+
+  /* ============ 4. 蒙版共享件：实心整格覆盖，flex 三段式（头/中/底） ============
+     头部固定、中部弹性伸展、底部固定；任何窗格尺寸下无空白区 */
+  .pmask { position: absolute; inset: 0; z-index: 5; pointer-events: none;
+    display: flex; flex-direction: column; font-size: 10.5px; line-height: 1.45; color: var(--text);
+    background: var(--mask-bg);
+    opacity: 1; transition: opacity var(--t-fade) var(--ease); }
+  .pane.focused .pmask { display: none; }
+  .pane:not(.focused):hover .pmask, .pane:not(.focused):focus-within .pmask { opacity: 0; }
+  [data-variant="a"] .pmask::before, [data-variant="c"] .pmask::before {
+    content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--st-line); }
+  .pm-head { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+  [data-variant="b"] .pm-head { border-bottom-color: var(--st-line); }
+  .pm-name { flex: 1 1 auto; min-width: 0; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pm-time { flex: none; font-family: var(--mono); font-size: 9.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pm-chip { flex: none; font-size: 9.5px; padding: 1px 7px; border-radius: 4px; background: var(--st-soft); color: var(--st-ink); white-space: nowrap; }
+  .pm-chip.unread { background: var(--accent-dim); color: var(--user-ink); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .pm-chip.pin { background: var(--bar-track); color: var(--muted); }
+  .pm-chips { flex: none; display: flex; gap: 4px; min-width: 0; overflow: hidden; }
+  .pm-share-num { font-family: var(--mono); font-weight: 600; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
+  .pm-bar { height: 6px; border-radius: 3px; background: var(--bar-track); overflow: hidden; }
+  .pm-bar-fill { height: 100%; width: 0%; border-radius: 3px; background: var(--bar-fill); }
+  /* 状态时长强度条（低=绿 / 中=琥珀 / 高=红 / 闲置=中性灰），替代原面积份额条 */
+  .pm-bar-fill { transition: width 400ms cubic-bezier(.22,.8,.3,1), background-color 400ms cubic-bezier(.22,.8,.3,1); }
+  .pm-bar-fill[data-level="low"] { background: #4caf50; }
+  .pm-bar-fill[data-level="mid"] { background: #ffb74d; }
+  .pm-bar-fill[data-level="high"] { background: #ef5350; }
+  .pm-bar-fill[data-level="neutral"] { background: #566070; }
+  .pm-msgs { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; justify-content: flex-end; gap: 5px; }
+  .pm-foot { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; min-height: 22px; padding: 6px 10px; border-top: 1px solid var(--border); }
+  .pm-meta { min-width: 0; font-family: var(--mono); font-size: 9px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 面积三档：字号与留白递减，模块全保留 */
+  .pane.tier0 .pmask { font-size: 9.5px; }
+  .pane.tier0 .pm-head { min-height: 20px; padding: 4px 8px; }
+  .pane.tier0 .pm-name { font-size: 10px; }
+  .pane.tier0 .pm-foot { min-height: 18px; padding: 4px 8px; }
+  .pane.tier2 .pmask { font-size: 11px; }
+
+  /* ============ 5. 方案 A「数据仪表卡」 ============
+     实心面板：头部（点+会话名+状态标签+时间）/ 状态时长+强度条（已跑/已等/已失败/闲置） / 消息流（输入回复成对）/ 底部 meta */
+  [data-variant="a"] .pm-share { flex: 0 0 auto; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 7px; border-bottom: 1px solid var(--border); }
+  [data-variant="a"] .pm-share-top { display: flex; align-items: baseline; gap: 8px; }
+  [data-variant="a"] .pm-share-cap { font-size: 9px; letter-spacing: .08em; color: var(--faint); }
+  [data-variant="a"] .pm-share-num { margin-left: auto; font-size: 20px; }
+  [data-variant="a"] .pane.tier0 .pm-share { padding: 5px 8px 4px; gap: 3px; }
+  [data-variant="a"] .pane.tier0 .pm-share-num { font-size: 15px; }
+  [data-variant="a"] .pane.tier0 .pm-bar { height: 4px; }
+  [data-variant="a"] .pane.tier2 .pm-share-num { font-size: 24px; }
+  [data-variant="a"] .pm-mrow { display: flex; gap: 6px; align-items: baseline; }
+  [data-variant="a"] .pm-mwho { flex: none; width: 24px; font-family: var(--mono); font-size: 8.5px; color: var(--faint); text-align: right; }
+  [data-variant="a"] .pm-mrow.user .pm-mwho { color: var(--user-ink); }
+  [data-variant="a"] .pm-mtext { flex: 1; min-width: 0; font-size: 10.5px; color: var(--text); white-space: pre-wrap; word-break: break-word;
+    display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+  [data-variant="a"] .pm-mrow.agent .pm-mtext { color: var(--muted); }
+  [data-variant="a"] .pm-mrow.sys .pm-mtext { color: var(--muted); font-family: var(--mono); font-size: 9px; }
+  .pane.tier0 .pm-mtext { -webkit-line-clamp: 1; font-size: 9.5px; }
+  .pane.tier1 .pm-mtext { -webkit-line-clamp: 2; }
+  .pane.tier2 .pm-mtext { -webkit-line-clamp: 3; }
+  [data-variant="a"] .pm-meta { flex: 1; }
+
+  /* ============ 6. 方案 B「状态热力板」 ============
+     整板实心热力底色随状态切换；中央大号状态文字+状态时长大数字+强度条；底部单行最近消息 */
+  [data-variant="b"] .pmask { background: linear-gradient(180deg, var(--mask-bg), var(--mask-bg2)); }
+  [data-variant="b"] .pm-center { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 10px 12px; text-align: center; overflow: hidden; }
+  [data-variant="b"] .pm-big-status { font-size: 26px; font-weight: 700; letter-spacing: .06em; line-height: 1.1; color: var(--st-ink); }
+  [data-variant="b"] .pm-share { display: flex; flex-direction: column; align-items: center; gap: 6px; width: min(78%, 240px); }
+  [data-variant="b"] .pm-share-cap { font-size: 10px; letter-spacing: .08em; color: var(--faint); }
+  [data-variant="b"] .pm-share-num { font-size: 34px; }
+  [data-variant="b"] .pm-bar { height: 8px; width: 100%; }
+  [data-variant="b"] .pm-lastuser { max-width: 100%; font-size: 13px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  [data-variant="b"] .pm-sub { min-height: 12px; font-family: var(--mono); font-size: 9px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  [data-variant="b"] .pm-foot { border-top-color: var(--st-line); justify-content: center; }
+  [data-variant="b"] .pm-reply { min-width: 0; max-width: 100%; font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+  .pane.tier0 .pm-big-status { font-size: 16px; }
+  .pane.tier1 .pm-big-status { font-size: 22px; }
+  .pane.tier2 .pm-big-status { font-size: 32px; }
+  [data-variant="b"] .pane.tier0 .pm-share-num { font-size: 22px; }
+  [data-variant="b"] .pane.tier2 .pm-share-num { font-size: 44px; }
+
+  /* ============ 7. 方案 C「消息时间线」 ============
+     头部极简（点+会话名+状态/未读/置顶小徽章）；主体时间线用户右/回复左滚到尾部；底部时长强度条+已等时长+时间 */
+  [data-variant="c"] .pm-head { min-height: 24px; }
+  [data-variant="c"] .pm-tl-row { display: flex; max-width: 92%; min-width: 0; }
+  [data-variant="c"] .pm-tl-row.user { align-self: flex-end; justify-content: flex-end; }
+  [data-variant="c"] .pm-tl-row.agent { align-self: flex-start; }
+  [data-variant="c"] .pm-tl-row.sys { align-self: center; max-width: 100%; }
+  [data-variant="c"] .pm-tl-bubble { min-width: 0; padding: 4px 8px; border-radius: 8px; background: var(--panel2); font-size: 10px; white-space: pre-wrap; word-break: break-word;
+    display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+  [data-variant="c"] .pm-tl-row.user .pm-tl-bubble { background: rgba(79,140,255,.18); }
+  [data-variant="c"] .pm-tl-row.sys .pm-tl-bubble { background: transparent; padding: 0; color: var(--muted); font-family: var(--mono); font-size: 9px; display: block; }
+  .pane.tier0 .pm-tl-bubble { -webkit-line-clamp: 1; }
+  .pane.tier1 .pm-tl-bubble { -webkit-line-clamp: 2; }
+  .pane.tier2 .pm-tl-bubble { -webkit-line-clamp: 2; }
+  [data-variant="c"] .pm-foot { gap: 8px; }
+  [data-variant="c"] .pm-foot .pm-bar { flex: 1 1 auto; min-width: 0; }
+  [data-variant="c"] .pm-foot .pm-share-num { flex: none; font-size: 13px; }
+  [data-variant="c"] .pm-foot .pm-meta { flex: 0 1 auto; max-width: 45%; }
+
+  /* ============ 7.5 横向长窗格态（st-h）· 移植自 workspace-tiler-demo v4 ============
+     判定（relayout 循环逐格实测 + window resize rAF 重判 + lastHz 缓存防抖）：
+     宽 ≥ 高×1.6 且 宽 ≥ 480px → 蒙版挂 .st-h；否则无 class，纵向布局逐像素不变。
+     各方案横向态：A 极简信息条（单行：头 ｜ 时长+强度条 ｜ meta，消息流让位）；
+     B 热力板横向三段（grid：左=状态点+会话名 ｜ 中=大状态文字+时长数字+强度条 居中 ｜
+     右=最后输入+最近回复 右对齐；热力渐变底色 token 不变）；
+     C 压缩三行（头部 + 单行时间线（仅最新一条）+ 时长强度条）。 */
+
+  /* —— A：极简信息条（单行横排，信息构成不变、消息流让位） —— */
+  [data-variant="a"] .pmask.st-h { flex-direction: row; align-items: center; gap: 16px; padding: 0 14px; }
+  [data-variant="a"] .pmask.st-h .pm-head { flex: 0 1 auto; min-width: 0; min-height: 0; padding: 0; border-bottom: 0; }
+  [data-variant="a"] .pmask.st-h .pm-share, [data-variant="a"] .pmask.st-h .pm-share-top { display: contents; }
+  [data-variant="a"] .pmask.st-h .pm-share-cap { order: 0; flex: none; white-space: nowrap; }
+  [data-variant="a"] .pmask.st-h .pm-share-num { order: 1; flex: none; font-size: 15px; min-width: 44px; text-align: right; white-space: nowrap; }
+  [data-variant="a"] .pmask.st-h .pm-bar { order: 2; flex: 1 1 auto; min-width: 96px; }
+  [data-variant="a"] .pmask.st-h .pm-msgs { display: none; }
+  [data-variant="a"] .pmask.st-h .pm-foot { order: 3; flex: 0 1 auto; min-width: 0; min-height: 0; padding: 0; border-top: 0; justify-content: flex-end; }
+  [data-variant="a"] .pmask.st-h .pm-meta { flex: 0 1 auto; max-width: 240px; }
+
+  /* —— B：横向三段（grid 三列；中列纵向堆叠居中，右列右对齐，热力渐变照常） —— */
+  [data-variant="b"] .pmask.st-h { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr) minmax(0, 32ch); align-items: center; column-gap: 18px; row-gap: 3px; padding: 6px 14px; }
+  [data-variant="b"] .pmask.st-h .pm-head { grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; padding: 0; border-bottom: 0; }
+  [data-variant="b"] .pmask.st-h .pm-center { display: contents; }
+  [data-variant="b"] .pmask.st-h .pm-big-status { grid-column: 2; grid-row: 1; justify-self: center; font-size: 18px; }
+  [data-variant="b"] .pmask.st-h .pm-share { grid-column: 2; grid-row: 2; justify-self: center; flex-direction: row; align-items: center; gap: 8px; width: min(100%, 300px); }
+  [data-variant="b"] .pmask.st-h .pm-share-num { flex: none; font-size: 16px; }
+  [data-variant="b"] .pmask.st-h .pm-bar { flex: 1 1 auto; width: auto; height: 6px; }
+  [data-variant="b"] .pmask.st-h .pm-sub { grid-column: 2; grid-row: 3; justify-self: center; min-height: 0; }
+  [data-variant="b"] .pmask.st-h .pm-lastuser { grid-column: 3; grid-row: 1; text-align: right; font-size: 13px; font-weight: 500; color: var(--text); }
+  [data-variant="b"] .pmask.st-h .pm-foot { display: contents; }
+  [data-variant="b"] .pmask.st-h .pm-reply { grid-column: 3; grid-row: 2; text-align: right; }
+
+  /* —— C：压缩三行（头部 / 单行时间线＝仅最新一条 / 时长强度条） —— */
+  [data-variant="c"] .pmask.st-h .pm-msgs { justify-content: center; overflow: hidden; }
+  [data-variant="c"] .pmask.st-h .pm-tl-row { display: none; }
+  [data-variant="c"] .pmask.st-h .pm-tl-row:last-child { display: flex; max-width: 100%; }
+  [data-variant="c"] .pmask.st-h .pm-tl-bubble { -webkit-line-clamp: 1; }
+
+  /* ============ 8. 底部说明区 / HUD ============ */
+  #apply { flex: 0 0 auto; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--panel); }
+  #apply .apply-h { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  #apply .apply-t { font-size: .84em; font-weight: 600; }
+  #apply .apply-hint { color: var(--faint); font-size: .72em; }
+  #applyNote { margin: 2px 0 0; color: var(--muted); font-size: .8em; line-height: 1.55; }
+
+  #hud { position: fixed; right: 16px; bottom: 96px; z-index: 60; width: 288px; padding: 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); box-shadow: 0 8px 24px rgba(0,0,0,.30); font-size: .82em; }
+  html[data-theme="light"] #hud { box-shadow: 0 8px 24px rgba(30,40,60,.14); }
+  #hud .hh { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; color: var(--muted); }
+  #hud ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 28vh; overflow: auto; }
+  #hud li { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
+  #hud li:hover { background: rgba(228,230,234,.06); }
+  html[data-theme="light"] #hud li:hover { background: rgba(36,41,47,.05); }
+  #hud li.working { background: rgba(76,175,80,.14); }
+  #hud li.focused { outline: 1px solid rgba(79,140,255,.55); }
+  #hud .nm { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #hud .sh { color: var(--muted); font-size: .8em; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  #hud .log { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border-strong); color: var(--muted); font-size: .92em; max-height: 84px; overflow: auto; }
+  #hud .log div { padding: 1px 0; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Session Tiler · 蒙版方案 v2</h1>
+    <span class="sub">实心蒙版 · 信息填满 · 位置冻结 · 零和面积 · hover 透气</span>
+    <div class="spacer"></div>
+    <div class="vswitch" role="tablist" aria-label="蒙版方案">
+      <button class="vbtn on" data-v="a" aria-pressed="true"><span class="vkey">A</span>数据仪表卡</button>
+      <button class="vbtn" data-v="b" aria-pressed="false"><span class="vkey">B</span>状态热力板</button>
+      <button class="vbtn" data-v="c" aria-pressed="false"><span class="vkey">C</span>消息时间线</button>
+    </div>
+    <span class="sum" id="sum">Σ 份额 = 100%</span>
+    <button id="themeBtn">浅色</button>
+    <button id="autoBtn" class="on">自动布局：开</button>
+    <button id="sparkBtn" title="随机让一个后台会话开始工作"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>后台会话开始工作</button>
+    <button id="stopBtn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>全部停止</button>
+    <button id="idleBtn" title="演示用：直接触发/解除聚焦窗格的闲置蒙版">⏸ 聚焦闲置蒙版</button>
+    <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;opacity:.85">闲置档位
+      <select id="fidleMin" style="background:#1b1e24;color:#dfe3ea;border:1px solid rgba(255,255,255,.12);border-radius:6px;padding:2px 4px">
+        <option value="1">1 分钟</option><option value="3" selected>3 分钟</option><option value="5">5 分钟</option>
+      </select>
+    </label>
+    <span style="display:inline-flex;gap:2px;margin-left:4px">
+      <button data-fidle-switch="f1" class="fbtn on" title="半透明蒙版（现有方案）">F1 蒙版</button>
+      <button data-fidle-switch="f2" class="fbtn" title="内容降饱和变暗（kitty/iTerm2 同类词汇）">F2 淡化</button>
+      <button data-fidle-switch="f3" class="fbtn" title="呼吸边框 + 闲置计时徽标">F3 呼吸</button>
+    </span>
+    <button id="errBtn" title="随机让一个空闲会话出错，演示出错蒙版态"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>注入出错</button>
+  </header>
+  <div id="tiles"></div>
+  <footer id="apply">
+    <div class="apply-h"><span class="apply-t">应用此方案到插件</span><span class="apply-hint">选择方案后查看对应改动说明 · 仅文案，不做真同步</span></div>
+    <p id="applyNote"></p>
+  </footer>
+</div>
+
+<aside id="hud">
+  <div class="hh"><span>优先级队列 / 面积份额</span><button id="hudAuto" class="on" style="padding:1px 8px;font-size:.9em">自动:开</button></div>
+  <ol id="queue"></ol>
+  <div class="log" id="log"></div>
+</aside>
+
+<script>
+"use strict";
+/* ================= 模拟数据（8 会话；每格含用户输入/回复/系统消息种子） ================= */
+let idSeq = 0;
+const mk = (name, opts = {}) => ({
+  id: "s" + (++idSeq), name,
+  running: !!opts.running, pinned: !!opts.pinned,
+  lastMin: opts.lastMin ?? 60,
+  msgs: opts.msgs || [["user", "待输入"]],
+  rendered: 1, unread: 0,
+});
+const sessions = [
+  mk("内存崩溃栈分析", { lastMin: 0, msgs: [
+    ["user", "帮我分析这批 dmp 的崩溃栈"],
+    ["agent", "正在读取调用栈帧…"],
+    ["agent", "定位到堆释放后使用疑点，继续回溯调用链"],
+  ]}),
+  mk("CI 构建排障", { lastMin: 0, msgs: [
+    ["user", "CI 又红了，查一下原因"],
+    ["agent", "定位到缓存目录未清理，正在重跑流水线"],
+  ]}),
+  mk("规则白名单评审", { lastMin: 25, pinned: true, msgs: [
+    ["user", "这两条白名单要不要合并"],
+    ["agent", "建议合并为网段段写法，减少条目数"],
+    ["agent", "另有一条与现有放行分支重复，可下线"],
+  ]}),
+  mk("网段策略改造", { lastMin: 90, msgs: [
+    ["user", "改造方案今天能出初稿吗"],
+    ["agent", "网段改造方案初稿已出，两处待你确认"],
+  ]}),
+  mk("CVE 检测脚本", { lastMin: 200, msgs: [
+    ["user", "跑一下新加的检测脚本"],
+    ["sys", "编译失败：exit code 1"],
+  ]}),
+  mk("站点日报", { lastMin: 400, msgs: [
+    ["user", "日报先按上周模板来"],
+  ]}),
+  mk("VM 现场批量验证", { lastMin: 600, msgs: [
+    ["user", "批量验证跑到哪了"],
+    ["agent", "批量验证完成 12/12，等你输入下一步"],
+  ]}),
+  mk("临时记事", { lastMin: 1500, msgs: [
+    ["user", "周五十点周巡检，输出一屏报告"],
+  ]}),
+];
+/* 状态种子：s0 聚焦+工作中（无蒙版）；s1 后台工作中(work)；s2 未读两条(reply)；
+   s3/s6 回复完等你输入(waityou)；s4 出错(err)；s5/s7 空闲(idle) */
+sessions[0].running = true;
+sessions[1].running = true;
+sessions[0].runMin = 2.5; /* 种子：已在跑的会话带初始运行时长（模拟分钟） */
+sessions[1].runMin = 4;
+let focusId = sessions[0].id;
+let auto = true;
+/* 聚焦窗格闲置蒙版：3 分钟无用户交互 → 聚焦窗格也覆盖半透明蒙版（与其他蒙版区分）；任意交互立即解除 */
+let lastInteractionAt = Date.now();
+let FOCUS_IDLE_MS = 180_000; // 闲置档位（毫秒），HUD 档位可切
+let FIDLE_VARIANT = "f1"; // f1 半透明蒙版 | f2 内容淡化 | f3 呼吸边框+计时
+["mousedown", "input", "keydown"].forEach(evName =>
+  document.addEventListener(evName, () => {
+    lastInteractionAt = Date.now();
+    const fp = paneMap.get(focusId);
+    if (fp && fp.pane) fp.pane.classList.remove("st-focus-idle");
+  }, { passive: true })
+);
+function checkFocusIdle() {
+  const fp = paneMap.get(focusId);
+  if (!fp || !fp.pane) return;
+  const idle = Date.now() - lastInteractionAt >= FOCUS_IDLE_MS;
+  fp.pane.classList.toggle("st-focus-idle", idle);
+  if (idle) { // f3 闲置计时徽标：CSS 变量经继承传入蒙版头部（::after content 读取）
+    const s = Math.floor((Date.now() - lastInteractionAt) / 1000);
+    fp.pane.style.setProperty("--idle-for", ` ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
+  }
+}
+let VARIANT = "a";
+const AGENT_LINES = [
+  "正在读取调用栈帧…", "定位到 权限校验触发点", "已生成最小复现补丁",
+  "对照最新工具集重试编译", "扫描 白名单放行分支", "对齐驱动版本门禁",
+  "汇总证据链并写入 Docs/", "跑断言脚本 10/10 通过", "检查 diff，无 EOL 噪音",
+];
+
+/* ================= 结构：列（column）× 格（cell）＝ 宿主 split 布局模型 =================
+   位置冻结：列序/格序只由拆分/关闭改变；评分只改列宽与列内格高，总面积恒定 */
+const tilesEl = document.getElementById("tiles");
+const colRecs = [];
+let colSeq = 0;
+const paneMap = new Map();
+
+/* ================= 评分与零和分配 ================= */
+function score(s) {
+  const now = Date.now();
+  let v = 1;
+  if (s.running) v += 100;
+  if (s.id === focusId) v += 80;
+  if (s.pinned) v += 60;
+  if (s.lastTs && now - s.lastTs < 120000) v += 40;
+  v += s.lastMin < 5 ? 20 : s.lastMin < 30 ? 12 : s.lastMin < 120 ? 6 : 0;
+  return v;
+}
+const ranked = () => [...sessions].sort((a, b) => score(b) - score(a));
+const byId = (id) => sessions.find(s => s.id === id);
+const log = (m) => {
+  const el = document.getElementById("log");
+  const d = document.createElement("div"); d.textContent = "› " + m;
+  el.prepend(d); while (el.children.length > 8) el.lastChild.remove();
+};
+const GAMMA = 0.6;
+const isImportant = (s) => !!s && s.id === focusId;
+function hasDataOf(s) {
+  const last = s.msgs[s.msgs.length - 1] || ["sys", ""];
+  return s.running || (s.unread || 0) > 0
+    || (!s.running && last[0] === "sys" && /失败|错误|error|fail/i.test(last[1]));
+}
+function minShareOf(id, nominalW, nominalH) {
+  const s = byId(id); if (!s) return { w: 0.07, h: 0.07 };
+  const hasData = hasDataOf(s);
+  const focused = s.id === focusId;
+  const minW = (focused ? 260 : hasData ? 150 : 88) / Math.max(nominalW, 1);
+  const minH = (focused ? 300 : hasData ? 88 : 52) / Math.max(nominalH, 1);
+  return { w: Math.min(minW, 0.9), h: Math.min(minH, 0.85) };
+}
+function allocateMin(values, minRatios, importances) {
+  const n = values.length;
+  const mins = minRatios.map(r => Math.min(Math.max(r, 0), 0.9));
+  const used = mins.reduce((a, b) => a + b, 0);
+  if (used >= 0.98) return mins.map(m => m / used);
+  const pool = 1 - used;
+  const ws = values.map((v, i) =>
+    importances && !importances[i] ? 0 : Math.pow(Math.max(v, 1), GAMMA));
+  const wsum = ws.reduce((a, b) => a + b, 0);
+  if (wsum <= 0) {
+    const base = mins.map(m => Math.max(m, 0));
+    const bsum = base.reduce((a, b) => a + b, 0);
+    if (bsum <= 0) return mins.map(() => 1 / n);
+    return base.map(m => m + pool * m / bsum);
+  }
+  return mins.map((m, i) => m + pool * ws[i] / wsum);
+}
+const nominalW = () => tilesEl.clientWidth || 1280;
+const nominalH = () => tilesEl.clientHeight || 720;
+
+/* ================= v4 横向长窗格态（移植自 workspace-tiler-demo v4） =================
+   判定：宽 ≥ 高×1.6 且 宽 ≥ 480px → 蒙版挂 .st-h（各方案横向态 CSS 见 7.5 节）。
+   像素读取：clientWidth/Height 实测优先 → rect 次之 → 无布局环境回退「份额×标称」估算。
+   重判时机：relayout 循环逐格 + window resize（rAF 节流）；lastHz 缓存防抖，不变不写 class。 */
+const ST_H_MIN_W = 480;
+const ST_H_RATIO = 1.6;
+function paneWidthPx(p, fallback) {
+  const cw = p.pane.clientWidth;
+  if (cw > 0) return cw;
+  let r = null;
+  try { r = p.pane.getBoundingClientRect(); } catch { r = null; }
+  return (r && r.width > 0) ? r.width : (fallback || 0);
+}
+function paneHeightPx(p, fallback) {
+  const ch = p.pane.clientHeight;
+  if (ch > 0) return ch;
+  let r = null;
+  try { r = p.pane.getBoundingClientRect(); } catch { r = null; }
+  return (r && r.height > 0) ? r.height : (fallback || 0);
+}
+function syncMaskOrientation(p, widthPx, heightPx) {
+  const hz = widthPx >= ST_H_MIN_W && heightPx > 0 && widthPx >= heightPx * ST_H_RATIO;
+  if (p.lastHz === hz) return;
+  p.lastHz = hz;
+  if (p.mask && p.mask.root) p.mask.root.classList.toggle("st-h", hz);
+}
+
+/* ================= 列/格 DOM：只建一次、入列即定座，永不重排 ================= */
+function newCol(ids = []) {
+  const rec = { name: "列 " + (++colSeq), ids: [], el: null, cellsEl: null, lastGrow: -1 };
+  const col = document.createElement("div"); col.className = "col";
+  const head = document.createElement("div"); head.className = "colhead";
+  const nm = document.createElement("span"); nm.className = "colname"; nm.textContent = rec.name;
+  const addBtn = document.createElement("button"); addBtn.title = "向下拆分：向此列加格";
+  addBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  const closeBtn = document.createElement("button"); closeBtn.title = "关闭此列";
+  closeBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  const cells = document.createElement("div"); cells.className = "cells";
+  head.append(nm, addBtn, closeBtn);
+  col.append(head, cells);
+  tilesEl.append(col);
+  rec.el = col; rec.cellsEl = cells;
+  addBtn.onclick = () => addCell(rec);
+  closeBtn.onclick = () => closeCol(rec);
+  colRecs.push(rec);
+  ids.forEach(id => attach(rec, byId(id)));
+  return rec;
+}
+function mkSession(name) { const s = mk(name); sessions.push(s); return s; }
+function attach(rec, s) { rec.ids.push(s.id); ensurePane(s, rec); }
+function addCell(rec) {
+  const s = mkSession("新格会话 " + (idSeq + 1));
+  attach(rec, s);
+  log(`「${rec.name}」向下拆分 → 新格「${s.name}」`);
+  relayout("struct");
+}
+function closeCol(rec) {
+  if (colRecs.length <= 1) { log("至少保留一列"); return; }
+  const n = rec.ids.length;
+  [...rec.ids].forEach(id => destroySession(id));
+  rec.ids = [];
+  rec.el.remove();
+  colRecs.splice(colRecs.indexOf(rec), 1);
+  log(`关闭「${rec.name}」（含 ${n} 格）`);
+  relayout("struct");
+}
+function closeCell(id) {
+  const s = byId(id); if (!s) return;
+  const rec = colRecs.find(r => r.ids.includes(id));
+  if (rec) {
+    rec.ids = rec.ids.filter(x => x !== id);
+    if (!rec.ids.length && colRecs.length > 1) {
+      rec.el.remove();
+      colRecs.splice(colRecs.indexOf(rec), 1);
+      log(`「${rec.name}」已空，随之关闭`);
+    }
+  }
+  destroySession(id);
+  log(`关闭窗格「${s.name}」`);
+  relayout("struct");
+}
+function destroySession(id) {
+  const i = sessions.findIndex(s => s.id === id);
+  if (i >= 0) sessions.splice(i, 1);
+  const p = paneMap.get(id);
+  if (p) { p.pane.remove(); paneMap.delete(id); }
+  if (focusId === id) { focusId = sessions.length ? sessions[0].id : null; applyFocusClasses(); }
+}
+
+/* ================= 蒙版：三方案模板（实心、无毛玻璃、flex 三段式） ================= */
+const MASK_TPL = {
+  a: '<div class="pmask">' +
+     '<div class="pm-head"><span class="dot"></span><span class="pm-name"></span>' +
+     '<span class="pm-chip pm-state-label"></span><span class="pm-time"></span></div>' +
+     '<div class="pm-share"><div class="pm-share-top"><span class="pm-share-cap"></span>' +
+     '<span class="pm-share-num"></span></div><div class="pm-bar"><div class="pm-bar-fill"></div></div></div>' +
+     '<div class="pm-msgs"></div>' +
+     '<div class="pm-foot"><span class="pm-meta"></span></div>' +
+     '</div>',
+  b: '<div class="pmask">' +
+     '<div class="pm-head"><span class="dot"></span><span class="pm-name"></span><span class="pm-time"></span></div>' +
+     '<div class="pm-center"><div class="pm-big-status"></div>' +
+     '<div class="pm-share"><span class="pm-share-cap"></span><span class="pm-share-num"></span><div class="pm-bar"><div class="pm-bar-fill"></div></div></div>' +
+     '<div class="pm-lastuser"></div><div class="pm-sub"></div></div>' +
+     '<div class="pm-foot"><span class="pm-reply"></span></div>' +
+     '</div>',
+  c: '<div class="pmask">' +
+     '<div class="pm-head"><span class="dot"></span><span class="pm-name"></span><span class="pm-chips"></span></div>' +
+     '<div class="pm-msgs"></div>' +
+     '<div class="pm-foot"><div class="pm-bar"><div class="pm-bar-fill"></div></div>' +
+     '<span class="pm-share-num"></span><span class="pm-meta"></span></div>' +
+     '</div>',
+};
+function buildMask(p) {
+  const old = p.pane.querySelector(".pmask");
+  if (old) old.remove();
+  const holder = document.createElement("div");
+  holder.innerHTML = MASK_TPL[VARIANT];
+  const m = holder.firstElementChild;
+  p.pane.append(m);
+  p.mask = {
+    root: m,
+    name: m.querySelector(".pm-name"),
+    time: m.querySelector(".pm-time"),
+    chip: m.querySelector(".pm-state-label"),
+    chips: m.querySelector(".pm-chips"),
+    shareCap: m.querySelector(".pm-share-cap"),
+    shareNum: m.querySelector(".pm-share-num"),
+    barFill: m.querySelector(".pm-bar-fill"),
+    msgs: m.querySelector(".pm-msgs"),
+    meta: m.querySelector(".pm-meta"),
+    lastuser: m.querySelector(".pm-lastuser"),
+    bigStatus: m.querySelector(".pm-big-status"),
+    sub: m.querySelector(".pm-sub"),
+    reply: m.querySelector(".pm-reply"),
+  };
+  p.lastMaskSig = null;
+  p.lastHz = null;   // 蒙版根节点重建，横向态缓存失效，下轮 relayout 按当前尺寸重挂 st-h
+}
+function setVariant(v) {
+  if (!MASK_TPL[v]) return;
+  VARIANT = v;
+  document.documentElement.dataset.variant = v;
+  document.querySelectorAll(".vbtn").forEach(b => {
+    const on = b.dataset.v === v;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  paneMap.forEach(p => buildMask(p));
+  renderApplyNote();
+  log("切换蒙版方案：" + { a: "A 数据仪表卡", b: "B 状态热力板", c: "C 消息时间线" }[v]);
+  relayout("variant");
+}
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  document.getElementById("themeBtn").textContent = t === "dark" ? "浅色" : "深色";
+  log(t === "light" ? "切换浅色主题" : "切换深色主题");
+}
+const APPLY_NOTES = {
+  a: "方案 A · 数据仪表卡。实心蒙版整格铺满：头部为状态点＋会话名＋状态标签＋最后活跃时间；份额区已替换为状态时长（已跑/已等/已失败/闲置）＋强度条（等待 30 分 / 运行 10 分封顶，绿→琥珀→红），面积百分比不在蒙版展示（HUD 侧栏保留）；中部为最近消息流；底部为元数据，工作中显示「正在…」活动行（对应宿主 activitySummary.text）。落到插件：st-pmask 份额区改为 st-pm-dur 时长数字＋强度条，删除面积百分比，工作中写 activitySummary 到底部元数据行。",
+  b: "方案 B · 状态热力板。整格实心底色随状态切换（工作＝绿调、待输入＝橙调、出错＝红调、空闲＝石墨调），中央大数字为状态时长（已跑/已等/已失败/闲置），其下强度条同色系渐变，底部工作中显示「正在…」活动行；一眼可辨全局热度与紧迫度。落到插件：st-pmask 按 data-state 切换实心底色 token，中央热力区改为时长＋强度条，删除面积百分比。",
+  c: "方案 C · 消息时间线。头部极简（状态点＋会话名＋状态/未读/置顶徽章），主体为最近 3~5 条消息时间线，用户靠右、回复靠左，自动滚到尾部；底部为状态时长强度条＋「已等 X 分」式时长（面积百分比退场）＋最后活跃时间，工作中显示「正在…」活动行。落到插件：st-pmask 主体改为时间线列表，底部条改强度条＋时长，删除面积百分比。",
+};
+function renderApplyNote() {
+  document.getElementById("applyNote").textContent = APPLY_NOTES[VARIANT];
+}
+
+function ensurePane(s, rec) {
+  if (paneMap.has(s.id)) return paneMap.get(s.id);
+  const pane = document.createElement("div"); pane.className = "pane";
+  const slot = paneMap.size;
+  pane.innerHTML = '<div class="phead"><span class="dot"></span><span class="pname"></span><button class="xbtn" title="关闭窗格">✕</button></div>' +
+    '<div class="msgs"></div>' +
+    '<div class="pinput"><input placeholder="输入=聚焦"><button>发送</button></div>';
+  pane.querySelector(".pname").textContent = s.name;
+  pane.querySelector(".pname").title = s.name;
+  pane.addEventListener("mousedown", (e) => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
+    setFocus(s.id);
+  });
+  const xbtn = pane.querySelector(".xbtn");
+  xbtn.onclick = (e) => { e.stopPropagation(); closeCell(s.id); };
+  const input = pane.querySelector("input");
+  input.addEventListener("focus", () => { focusId = s.id; s.lastTs = Date.now(); s.unread = 0; applyFocusClasses(); scheduleRelayout(); });
+  input.addEventListener("input", () => { s.lastTs = Date.now(); focusId = s.id; });
+  const send = () => {
+    const t = input.value.trim(); if (!t) return;
+    s.msgs.push(["user", t]); s.lastMin = 0; s.lastTs = Date.now();
+    input.value = "";
+    if (!s.running) { s.running = true; s._ticks = 0; s.runMin = 0; s.unread = 0; log(`「${s.name}」收到输入开始工作 —— 本格与所在列抢面积，其余让出（总面积不变）`); }
+    scheduleRelayout();
+  };
+  pane.querySelector(".pinput button").onclick = (e) => { e.stopPropagation(); send(); };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+  const recP = { pane, xbtn, msgsEl: pane.querySelector(".msgs"), lastGrow: -1, lastBadgeSig: null, slot, mask: null, lastMaskSig: null, lastHz: null };
+  pane.tabIndex = 0;
+  pane.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFocus(s.id); }
+  });
+  paneMap.set(s.id, recP);
+  buildMask(recP);
+  rec.cellsEl.append(pane);
+  return recP;
+}
+
+function applyFocusClasses() {
+  paneMap.forEach((p, id) => p.pane.classList.toggle("focused", id === focusId));
+}
+function setFocus(id, note = true) {
+  if (focusId === id) { scheduleRelayout(); return; }
+  focusId = id;
+  const s = byId(id); if (s) { s.lastTs = Date.now(); s.unread = 0; }
+  applyFocusClasses();
+  if (note) log(`聚焦「${s.name}」→ 所在列与格抢面积，其余按比例收缩（总面积不变）`);
+  scheduleRelayout();
+}
+
+/* ================= 布局引擎：零和 + 就地更新（列宽 & 列内格高） ================= */
+let relayoutQueued = false;
+function scheduleRelayout() {
+  if (!auto) return;
+  if (relayoutQueued) return;
+  relayoutQueued = true;
+  requestAnimationFrame(() => { relayoutQueued = false; relayout("raf"); });
+}
+function relayout(reason) {
+  const tilesW = nominalW();   // 横向蒙版判定：宽度估算回退基准
+  const tilesH = nominalH();   // 横向蒙版判定：高度估算回退基准
+  const colScores = colRecs.map(r => r.ids.reduce((t, id) => t + score(byId(id)), 0));
+  const colMins = colRecs.map(r => Math.max(...r.ids.map(id => minShareOf(id, nominalW(), 0).w), 0.06));
+  const colImp = colRecs.map(r => r.ids.some(id => isImportant(byId(id))));
+  const colShares = allocateMin(colScores, colMins, colImp);
+  const areaMap = new Map();
+  colRecs.forEach((rec, ci) => {
+    const cgrow = Math.round(colShares[ci] * 1000);
+    if (rec.lastGrow !== cgrow) { rec.el.style.flexGrow = cgrow; rec.lastGrow = cgrow; }
+    const cellScores = rec.ids.map(id => score(byId(id)));
+    const cellMins = rec.ids.map(id => minShareOf(id, 0, nominalH()).h);
+    const cellImp = rec.ids.map(id => isImportant(byId(id)));
+    const cellShares = allocateMin(cellScores, cellMins, cellImp);
+    rec.ids.forEach((id, ri) => {
+      const p = paneMap.get(id); if (!p) return;
+      const g = Math.round(cellShares[ri] * 1000);
+      if (p.lastGrow !== g) { p.pane.style.flexGrow = g; p.lastGrow = g; }
+      const s = byId(id);
+      const area = colShares[ci] * cellShares[ri];
+      areaMap.set(id, area);
+      syncMaskOrientation(p, paneWidthPx(p, colShares[ci] * tilesW), paneHeightPx(p, cellShares[ri] * tilesH));   // v4：横向长窗格蒙版重判
+      p.pane.classList.toggle("running", s.running);
+      p.pane.classList.toggle("focused", s.id === focusId);
+      const sig = (s.id === focusId ? "F" : "") + (s.running ? "W" : "") + Math.round(area * 100);
+      if (p.lastBadgeSig !== sig) {
+        p.lastBadgeSig = sig;
+        p.pane.querySelectorAll(".phead .badge").forEach(b => b.remove());
+        const put = (b) => p.pane.querySelector(".phead").insertBefore(b, p.xbtn);
+        if (s.id === focusId) { const b = document.createElement("span"); b.className = "badge"; b.textContent = "聚焦"; put(b); }
+        if (s.running) { const b = document.createElement("span"); b.className = "badge work"; b.textContent = "工作中"; put(b); }
+        const pc = document.createElement("span");
+        pc.className = "badge share";
+        pc.textContent = Math.round(area * 100) + "%";
+        put(pc);
+      }
+      const st = maskState(s, area);
+      const msig = st.key + ":" + st.tier + ":" + (s.unread || 0) + ":" + s.msgs.length + ":" + Math.round(s.lastMin) + ":" + Math.round(st.durMin) + ":" + st.level;
+      if (p.lastMaskSig !== msig) { p.lastMaskSig = msig; renderMask(p, s, st); }
+      renderMsgs(s);
+    });
+  });
+  document.getElementById("sum").textContent =
+    "Σ 份额 = " + Math.round(colShares.reduce((a, b) => a + b, 0) * 100) + "%";
+  renderHud(areaMap);
+  if (auto && reason === "run-start") {
+    const w = ranked().find(s => s.running && s.id !== focusId);
+    if (w) log(`自动布局：工作窗口「${w.name}」所在列扩宽、本格扩高（总面积不变）`);
+  }
+  checkFocusIdle();
+}
+function renderMsgs(s) {
+  const p = paneMap.get(s.id); if (!p) return;
+  while (s.rendered < s.msgs.length) {
+    const [who, text] = s.msgs[s.rendered++];
+    if (who === "agent" && s.id !== focusId) s.unread = (s.unread || 0) + 1;
+    const d = document.createElement("div");
+    d.className = "msg " + (who === "user" ? "user" : who === "sys" ? "sys" : "");
+    if (who === "agent") { const a = document.createElement("span"); a.className = "ag"; a.textContent = "▸ "; d.append(a); }
+    d.append(document.createTextNode(text));
+    p.msgsEl.append(d);
+    p.msgsEl.scrollTop = p.msgsEl.scrollHeight;
+  }
+}
+
+/* ================= 蒙版状态机：互斥判定 + 面积三档 ================= */
+const fmtMin = (m) => m < 1 ? "刚刚" : m < 60 ? Math.round(m) + " 分钟前" : Math.round(m / 60) + " 小时前";
+const fmtDur = (m) => m < 1 ? "刚刚" : m < 60 ? Math.round(m) + " 分" : Math.floor(m / 60) + " 时 " + Math.round(m % 60) + " 分";
+/* 状态时长封顶（模拟分钟）：等待 30 / 运行 10 / 失败 60 / 闲置 8 小时 */
+const WAIT_CAP = 30, RUN_CAP = 10, ERR_CAP = 60, IDLE_CAP = 480;
+const activityOf = (s) => { for (let i = s.msgs.length - 1; i >= 0; i--) if (s.msgs[i][0] === "agent" || s.msgs[i][0] === "sys") return s.msgs[i][1]; return ""; };
+const whoLabel = (who) => who === "user" ? "你" : who === "agent" ? "AI" : "系统";
+const clipText = (t, n) => !t ? "" : t.length > n ? t.slice(0, n) + "…" : t;
+const lastUserOf = (s) => { for (let i = s.msgs.length - 1; i >= 0; i--) if (s.msgs[i][0] === "user") return s.msgs[i][1]; return ""; };
+const lastReplyOf = (s) => { for (let i = s.msgs.length - 1; i >= 0; i--) if (s.msgs[i][0] === "agent") return s.msgs[i][1]; return ""; };
+const extrasOf = (s) => {
+  const xs = [];
+  if ((s.unread || 0) > 0) xs.push("未读 " + s.unread);
+  if (s.pinned) xs.push("置顶");
+  return xs;
+};
+const metaText = (s) => {
+  let m = "最后活跃 " + fmtMin(s.lastMin);
+  const xs = extrasOf(s);
+  if (xs.length) m += " · " + xs.join(" · ");
+  return m;
+};
+function maskState(s, area) {
+  const tier = area < 0.12 ? 0 : area < 0.22 ? 1 : 2;
+  const last = s.msgs[s.msgs.length - 1] || ["sys", ""];
+  const unread = s.unread || 0;
+  let key, label;
+  if (!s.running && last[0] === "sys" && /失败|错误|error|fail/i.test(last[1])) { key = "err"; label = "出错"; }
+  else if (s.running) { key = "work"; label = "工作中"; }
+  else if (unread > 0) { key = "reply"; label = "有新回复"; }
+  else if (last[0] === "agent") { key = "waityou"; label = "等你输入"; }
+  else { key = "idle"; label = "空闲"; }
+  /* A+C 混合：状态时长（已跑/已等/已失败/闲置）+ 强度条，替代面积份额 */
+  let durMin, durCap, durCapLabel, neutral = false;
+  if (key === "work") { durMin = s.runMin || 0; durCap = RUN_CAP; durCapLabel = "已跑"; }
+  else if (key === "reply" || key === "waityou") { durMin = s.lastMin; durCap = WAIT_CAP; durCapLabel = "已等"; }
+  else if (key === "err") { durMin = s.lastMin; durCap = ERR_CAP; durCapLabel = "已失败"; }
+  else { durMin = s.lastMin; durCap = IDLE_CAP; durCapLabel = "闲置"; neutral = true; }
+  const ratio = Math.min(Math.max(durMin / durCap, 0), 1);
+  const level = neutral ? "neutral" : ratio < 0.4 ? "low" : ratio < 0.75 ? "mid" : "high";
+  return { key, tier, label, area, durMin, durCapLabel, ratio, level };
+}
+function renderMask(p, s, st) {
+  p.pane.dataset.state = st.key;
+  p.pane.classList.toggle("tier0", st.tier === 0);
+  p.pane.classList.toggle("tier1", st.tier === 1);
+  p.pane.classList.toggle("tier2", st.tier === 2);
+  const M = p.mask; if (!M) return;
+  const clip = st.tier === 0 ? 16 : st.tier === 1 ? 30 : 44;
+  if (M.name) { M.name.textContent = s.name; M.name.title = s.name; }
+  if (M.time) M.time.textContent = fmtMin(s.lastMin);
+  if (M.chip) M.chip.textContent = st.label;
+  if (M.chips) {
+    M.chips.textContent = "";
+    const sc = document.createElement("span"); sc.className = "pm-chip"; sc.textContent = st.label; M.chips.append(sc);
+    if ((s.unread || 0) > 0) { const c = document.createElement("span"); c.className = "pm-chip unread"; c.textContent = "未读 " + s.unread; M.chips.append(c); }
+    if (s.pinned) { const c = document.createElement("span"); c.className = "pm-chip pin"; c.textContent = "置顶"; M.chips.append(c); }
+  }
+  const durText = fmtDur(st.durMin);
+  if (M.shareCap) M.shareCap.textContent = st.durCapLabel;
+  if (M.shareNum) M.shareNum.textContent = M.shareCap ? durText : st.durCapLabel + " " + durText;
+  if (M.barFill) { M.barFill.style.width = Math.max(4, Math.round(st.ratio * 100)) + "%"; M.barFill.dataset.level = st.level; }
+  if (VARIANT === "a" && M.msgs) {
+    const n = st.tier === 0 ? 2 : st.tier === 1 ? 4 : 6;
+    M.msgs.textContent = "";
+    s.msgs.slice(-n).forEach(([who, text]) => {
+      const row = document.createElement("div"); row.className = "pm-mrow " + who;
+      const w = document.createElement("span"); w.className = "pm-mwho"; w.textContent = whoLabel(who);
+      const t = document.createElement("span"); t.className = "pm-mtext"; t.textContent = clipText(text, st.tier === 0 ? 24 : 60);
+      row.append(w, t); M.msgs.append(row);
+    });
+    M.msgs.scrollTop = M.msgs.scrollHeight;
+  }
+  if (VARIANT === "c" && M.msgs) {
+    const n = st.tier === 0 ? 3 : st.tier === 1 ? 4 : 5;
+    M.msgs.textContent = "";
+    s.msgs.slice(-n).forEach(([who, text]) => {
+      const row = document.createElement("div"); row.className = "pm-tl-row " + who;
+      const b = document.createElement("div"); b.className = "pm-tl-bubble";
+      b.textContent = who === "agent" ? "▸ " + clipText(text, 60) : clipText(text, 60);
+      row.append(b); M.msgs.append(row);
+    });
+    M.msgs.scrollTop = M.msgs.scrollHeight;
+  }
+  if (M.lastuser) { const lu = lastUserOf(s); M.lastuser.textContent = lu ? "你：" + clipText(lu, clip) : "暂无输入"; M.lastuser.title = lu; }
+  if (M.bigStatus) M.bigStatus.textContent = st.label;
+  if (M.sub) M.sub.textContent = extrasOf(s).join(" · ");
+  if (M.reply) {
+    if (st.key === "work") {
+      const act = activityOf(s);
+      M.reply.textContent = act ? "正在 " + clipText(act, clip) : "正在执行…";
+      M.reply.title = act;
+    } else {
+      const lr = lastReplyOf(s);
+      const last = s.msgs[s.msgs.length - 1] || ["sys", ""];
+      M.reply.textContent = lr ? "AI：" + clipText(lr, clip)
+        : last ? whoLabel(last[0]) + "：" + clipText(last[1], clip) : "暂无消息";
+      M.reply.title = "";
+    }
+  }
+  if (M.meta) {
+    if (st.key === "work") {
+      const act = activityOf(s);
+      M.meta.textContent = act ? "正在 " + clipText(act, st.tier === 0 ? 14 : 26) : metaText(s);
+      M.meta.title = act;
+    } else { M.meta.textContent = metaText(s); M.meta.title = ""; }
+  }
+}
+
+function renderHud(areaMap) {
+  const ol = document.getElementById("queue"); ol.textContent = "";
+  ranked().forEach((s) => {
+    const li = document.createElement("li");
+    li.className = (s.running ? "working " : "") + (s.id === focusId ? "focused" : "");
+    li.innerHTML = '<span class="dot"></span><span class="nm"></span><span class="sh"></span>';
+    li.querySelector(".nm").textContent = s.name;
+    li.querySelector(".sh").textContent = Math.round((areaMap.get(s.id) ?? 0) * 100) + "%";
+    li.onclick = () => setFocus(s.id);
+    ol.append(li);
+  });
+}
+
+/* ================= 模拟运行（消息增量，2.4s） ================= */
+setInterval(() => {
+  let any = false;
+  sessions.forEach(s => { if (s.running) { any = true; s.lastMin = 0; s.runMin = (s.runMin || 0) + 0.5; } else s.lastMin += 0.5; });
+  if (!any) return;
+  checkFocusIdle();
+  sessions.filter(s => s.running).forEach(s => {
+    s.msgs.push(["agent", AGENT_LINES[Math.floor(Math.random() * AGENT_LINES.length)]]);
+    s._ticks = (s._ticks || 0) + 1;
+    if (s._ticks >= 10) {
+      s.running = false; s._ticks = 0;
+      s.msgs.push(["agent", "任务完成：结果已就绪，等你确认"]);
+      log(`「${s.name}」任务完成 → 转入「有新回复」待查看`);
+    }
+  });
+  scheduleRelayout();
+}, 2400);
+
+/* ================= 控件 ================= */
+function toggleAuto() {
+  auto = !auto;
+  [document.getElementById("autoBtn"), document.getElementById("hudAuto")].forEach(b => {
+    b.textContent = b.id === "autoBtn" ? "自动布局：" + (auto ? "开" : "关") : "自动:" + (auto ? "开" : "关");
+    b.classList.toggle("on", auto);
+  });
+  log("自动布局 " + (auto ? "开启：评分实时反映到面积" : "关闭：面积冻结（结构操作 / 后台工作 / 停止仍即时）"));
+  if (auto) scheduleRelayout();
+}
+document.getElementById("autoBtn").onclick = toggleAuto;
+document.getElementById("hudAuto").onclick = toggleAuto;
+document.getElementById("themeBtn").onclick = () =>
+  setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+document.querySelectorAll(".vbtn").forEach(b => { b.onclick = () => setVariant(b.dataset.v); });
+document.getElementById("sparkBtn").onclick = () => {
+  const cands = sessions.filter(s => !s.running && s.id !== focusId);
+  const s = cands[Math.floor(Math.random() * cands.length)];
+  if (!s) { log("没有可触发的空闲会话"); return; }
+  s.running = true; s.lastMin = 0; s._ticks = 0; s.runMin = 0; s.unread = 0;
+  s.msgs.push(["sys", "后台任务触发，开始执行…"]);
+  log(`模拟：后台会话「${s.name}」开始工作 → 所在列与格自动扩张`);
+  relayout("run-start");
+};
+document.getElementById("stopBtn").onclick = () => {
+  sessions.forEach(s => s.running = false);
+  log("全部停止 → 面积回落到基础份额");
+  relayout("stop");
+};
+document.getElementById("idleBtn").onclick = () => {
+  const fp = paneMap.get(focusId);
+  const on = fp?.pane.classList.contains("st-focus-idle");
+  if (on) { lastInteractionAt = Date.now(); log("聚焦窗格交互恢复 → 闲置蒙版解除"); }
+  else { lastInteractionAt = Date.now() - FOCUS_IDLE_MS - 1000; log("模拟：聚焦窗格闲置 → 半透明闲置蒙版（任意交互解除）"); }
+  checkFocusIdle();
+};
+// 聚焦闲置：档位与方案切换
+document.getElementById("fidleMin").onchange = (e) => {
+  FOCUS_IDLE_MS = Number(e.target.value) * 60000;
+  log(`聚焦闲置档位 → ${e.target.value} 分钟`);
+  checkFocusIdle();
+};
+document.querySelectorAll("[data-fidle-switch]").forEach(b => {
+  b.onclick = () => {
+    FIDLE_VARIANT = b.dataset.fidleSwitch;
+    document.body.dataset.fidle = FIDLE_VARIANT;
+    document.querySelectorAll("[data-fidle-switch]").forEach(x => x.classList.toggle("on", x === b));
+    log(`聚焦闲置方案 → ${FIDLE_VARIANT.toUpperCase()}（f1 蒙版 / f2 淡化 / f3 呼吸+计时）`);
+    checkFocusIdle();
+  };
+});
+document.getElementById("errBtn").onclick = () => {
+  const cands = sessions.filter(s => !s.running && s.id !== focusId);
+  const s = cands[Math.floor(Math.random() * cands.length)];
+  if (!s) { log("没有可注入出错的空闲会话"); return; }
+  s.msgs.push(["sys", "编译失败：exit code 1"]);
+  log(`模拟：「${s.name}」出错 → 蒙版转红出错态`);
+  scheduleRelayout();
+};
+
+/* v4：窗口 resize 即时重判蒙版横向态（st-h）—— 与评分无关，自动布局关闭时也生效（同结构操作口径）；
+   rAF 节流防抖，一帧最多一次 relayout */
+let resizeQueued = false;
+window.addEventListener("resize", () => {
+  if (resizeQueued) return;
+  resizeQueued = true;
+  requestAnimationFrame(() => { resizeQueued = false; relayout("resize"); });
+});
+
+/* ================= 初始：3 列（3+2+3）· 种子消息先渲染再回填未读 ================= */
+newCol([sessions[0].id, sessions[1].id, sessions[2].id]);
+newCol([sessions[3].id, sessions[4].id]);
+newCol([sessions[5].id, sessions[6].id, sessions[7].id]);
+sessions.forEach(s => { renderMsgs(s); s.rendered = s.msgs.length; });
+sessions.forEach(s => { s.unread = 0; });
+sessions[2].unread = 2;
+document.documentElement.dataset.variant = VARIANT;
+renderApplyNote();
+log("初始：3 列（3+2+3）· 「内存崩溃栈分析」聚焦 · work/reply/waityou/err/idle 各态在屏");
+relayout("init");
+</script>
+</body>
+</html>

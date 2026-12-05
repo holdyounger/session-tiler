@@ -76,13 +76,11 @@ describe("REQ-20261206-pane-hotkey · Ctrl+Alt+1..9 队列排名快速切换", (
     expect(opened).toEqual(["k-unopen"]);
   });
 
-  it("t3: 输入框内按键零干扰（ignored，不触发任何切换）", () => {
+  it("t3: 输入框打字中 Ctrl+Alt+数字 也响应切换（BUG1 拍板：组合键不产生文本输入）", () => {
     const input = document.getElementById("composer")!;
-    const beforeA = activated.length;
-    const beforeO = opened.length;
-    expect(handleHotkey(keyEvt(window, input, 2), deps)).toBe("ignored");
-    expect(activated.length).toBe(beforeA);
-    expect(opened.length).toBe(beforeO);
+    const result = handleHotkey(keyEvt(window, input, 2), deps);
+    expect(result).toBe("activated");
+    expect(activated[0].dataset.key).toBe("k2");
   });
 
   it("t4: 数字超过当前排名数时静默无操作", () => {

@@ -20,13 +20,13 @@
   "activation": {
     "onStartup": true
   },
+  "controlUi": {
+    "entry": "dist/control-ui/b88958ba54bac07c852501dd9e77e129d4b5aab4442ae2543a233290ad55e94e/index.js",
+    "styles": [
+      "dist/control-ui/b88958ba54bac07c852501dd9e77e129d4b5aab4442ae2543a233290ad55e94e/index.css"
+    ]
+  },
   "contracts": {
     "tools": []
-  },
-  "controlUi": {
-    "entry": "dist/control-ui/207a5bfe278b6afa674979251b2614bdbd1e48b46f5c4ad280163f208edd6d30/index.js",
-    "styles": [
-      "dist/control-ui/207a5bfe278b6afa674979251b2614bdbd1e48b46f5c4ad280163f208edd6d30/index.css"
-    ]
   }
 }

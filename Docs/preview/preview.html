@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>session-tiler 修复版预览 — 零和平铺墙（位置冻结）</title>
+<link rel="stylesheet" href="./preview.css">
+<style>
+  body { margin: 0; background: #121418; color: #e4e6ea; font: 13.5px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  #controls { display: flex; align-items: center; gap: 8px; padding: 9px 16px; border-bottom: 1px solid rgba(127,127,127,.28); background: #1b1e24; flex-wrap: wrap; }
+  #controls b { font-size: 1.02em; margin-right: 6px; }
+  #controls button { padding: 4px 11px; border-radius: 6px; border: 1px solid rgba(127,127,127,.35); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  #controls button:hover { border-color: #4f8cff; }
+  #app-root { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+</style>
+</head>
+<body>
+<div id="controls"><b>session-tiler 修复版预览</b><span style="color:rgba(228,230,234,.5);font-size:.8em">真实构建 · 位置冻结 · 面积=优先级</span></div>
+<div id="app-root"></div>
+<script src="./preview.js"></script>
+</body>
+</html>

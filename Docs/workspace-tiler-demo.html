@@ -63,12 +63,26 @@
   .badge.share { font-family: var(--mono); font-variant-numeric: tabular-nums; min-width: 34px; text-align: center; background: rgba(228,230,234,.07); color: var(--muted); }
   .msgs { flex: 1 1 0; min-height: 0; overflow: hidden auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
   .msg { max-width: 92%; padding: 4px 10px; border-radius: 8px; background: var(--panel2); font-size: .82em; white-space: pre-wrap; word-break: break-word; }
-  .msg.user { align-self: flex-end; background: rgba(79,140,255,.18); }
+  .msg.user { align-self: flex-end; background: rgba(79,140,255,.18); font-size: 12.8px; }
   .msg.sys { align-self: center; color: var(--muted); font-size: .7em; background: transparent; padding: 0; }
   .pinput { display: flex; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--border); flex: 0 0 auto; }
   .pinput input { flex: 1; min-width: 0; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--bg); color: inherit; font: inherit; transition: border-color var(--t-fast) var(--ease); }
   .pinput input:focus { outline: none; border-color: var(--accent); }
   .pinput button { padding: 3px 9px; font-size: .82em; }
+  /* v3 反馈③：窄窗格（<160px）输入条收缩为紧凑形态——文本框让位，按钮变全宽 ✎ 入口；
+     宽窗格完整显示「输入框＋发送」。语义不变：点击输入＝聚焦，紧凑形态点击 ✎＝聚焦 */
+  .pane.pin-compact .pinput { gap: 0; padding: 6px 8px; }
+  .pane.pin-compact .pinput input { display: none; }
+  .pane.pin-compact .pinput button { flex-grow: 1; flex-shrink: 1; flex-basis: 0%; justify-content: center; padding: 3px 0; }
+  /* v3 反馈②：聚焦窗格底部 meta 条（状态·活跃·会话年龄·消息数），消息少时底部不再留白 */
+  .mfoot { display: flex; align-items: center; padding: 4px 12px; flex: 0 0 auto;
+    border-top: 1px solid var(--border); background: var(--panel2);
+    font-family: var(--mono); font-size: 9.5px; color: var(--faint); font-variant-numeric: tabular-nums;
+    white-space: nowrap; overflow: hidden; }
+  .mfoot span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mfoot .mf-state { flex: none; color: var(--muted); }
+  .mfoot .mf-state::after { content: "·"; margin: 0 7px; color: var(--faint); }
+  .mfoot .mf-meta { flex-grow: 1; flex-shrink: 1; flex-basis: 0%; min-width: 0; }
 
   /* ---- 非活动窗格蒙版（pmask）：结霜玻璃 + 状态信息层 ----
      产品语义：状态互斥判定（err>work>reply>waityou>idle）+ 未读徽标 + 面积三档降级
@@ -100,13 +114,13 @@
   .pane[data-state="reply"] .dot { background: var(--warn); }
   .pane[data-state="err"] .dot { background: rgba(239,83,80,.85); }
   .pmask { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column;
-    pointer-events: none; opacity: 0; visibility: hidden;
+    pointer-events: none; opacity: 0; visibility: hidden; overflow: hidden; padding-bottom: 6px;
     -webkit-backdrop-filter: blur(6px) saturate(.85); backdrop-filter: blur(6px) saturate(.85);
     background: linear-gradient(180deg, var(--veil-hi) 0%, var(--veil-mid) 16%, var(--veil-mid) 60%, var(--veil-lo) 88%, var(--veil-lo) 100%);
     transition: opacity var(--t-fade) var(--ease) 0ms, visibility 0s var(--t-fade); }
   .pmask::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--state-strip); }
   /* 切档（tier0/1/2）时新显现的行淡入一次：时长与揭霜/落霜一致（--t-fade），节奏统一 */
-  .pm-row, .pm-user, .pm-preview, .pm-meta, .pm-dot { animation: pmIn var(--t-fade) var(--ease); }
+  .pm-row, .pm-user, .pm-preview, .pm-stats, .pm-meta, .pm-dot, .pm-mid { animation: pmIn var(--t-fade) var(--ease); }
   @keyframes pmIn { from { opacity: 0; } }
   .pane:not(.focused) .pmask { opacity: 1; visibility: visible;
     /* 落霜带 120ms 延迟：聚焦格先揭霜，其余格随后跟上；指针掠过不闪 */
@@ -117,12 +131,28 @@
   .pm-name { flex: 1; min-width: 0; font-size: 11px; font-weight: 500; color: rgba(228,230,234,.92);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pm-badges { display: flex; gap: 4px; flex: none; flex-wrap: wrap; }
-  .pm-user { margin: 4px 8px 0 22px; font-size: 10.5px; color: rgba(228,230,234,.66);
+  /* v3 反馈①：用户最后输入行放大（10.5→12.5px）并加亮——一眼看到自己说了什么；任何面积档都保持 ≥12px */
+  .pm-user { margin: 6px 8px 0 22px; font-size: 12.5px; font-weight: 500; line-height: 1.4; color: rgba(228,230,234,.85);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pm-preview { margin: 4px 8px 0 22px; font-size: 10.5px; line-height: 1.45; color: var(--muted);
+  .pm-user:empty, .pm-preview:empty { display: none; }
+  .pm-preview { margin: 5px 8px 0 22px; font-size: 10.5px; line-height: 1.45; color: var(--muted);
+    flex-grow: 0; flex-shrink: 1; flex-basis: auto; min-height: 0;
     display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden;
     white-space: pre-wrap; word-break: break-word; }
-  .pm-meta { margin: 4px 8px 0 22px; font-family: var(--mono); font-size: 9.5px;
+  /* v3 反馈②：中部信息模块（状态图标+会话年龄+消息数）flex-grow:1 吃满蒙版剩余高度——不留空白死区 */
+  .pm-stats { flex-grow: 1; flex-shrink: 1; flex-basis: 0%; min-height: 24px;
+    display: flex; align-items: center; gap: 8px; margin: 6px 12px 2px 22px; padding: 5px 10px;
+    border: 1px solid var(--border); border-radius: 8px; background: rgba(228,230,234,.03); overflow: hidden; }
+  .pm-ico { flex: none; width: 16px; height: 16px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 9px; background: rgba(228,230,234,.08); color: var(--muted); }
+  .pane[data-state="work"]  .pm-ico { background: var(--green-dim); color: #9fdfa4; }
+  .pane[data-state="reply"] .pm-ico { background: var(--warn-dim); color: #ffd9a0; }
+  .pane[data-state="err"]   .pm-ico { background: rgba(239,83,80,.14); color: #ff9e97; }
+  .pm-age, .pm-count { flex: none; font-family: var(--mono); font-size: 10px; color: var(--muted);
+    font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pm-age::after { content: "·"; margin: 0 7px; color: var(--faint); }
+  .pm-meta { margin: 2px 8px 0 22px; font-family: var(--mono); font-size: 9.5px;
     color: var(--muted); font-variant-numeric: tabular-nums; }
   .pm-dot { display: none; position: absolute; top: 50%; left: 50%; margin: -4px 0 0 -4px;
     width: 8px; height: 8px; border-radius: 50%; background: var(--state-strip); }
@@ -130,9 +160,32 @@
      tier0 极窄：9.5px 字、预览/指令各 1 行短截；tier1 窄：10.5px、预览 2 行；tier2 中大：全量 3 行 */
   .pane.tier0 .pmask { font-size: 9.5px; }
   .pane.tier0 .pm-preview { -webkit-line-clamp: 1; }
+  .pane.tier0 .pm-stats { margin-left: 8px; margin-right: 8px; padding: 4px 6px; gap: 5px; min-height: 20px; }
   .pane.tier1 .pmask { font-size: 10.5px; }
   .pane.tier1 .pm-preview { -webkit-line-clamp: 2; }
   .pane.tier2 .pm-preview { -webkit-line-clamp: 3; }
+  /* ---- v4：横向长窗格蒙版横向布局（st-h）----
+     判定（relayout 按 rect 实测）：宽 ≥ 高×1.6 且 宽 ≥ 480px → 蒙版单行三段横排：
+     左区（状态点+会话名+状态文字标签）/ 中区（份额大数字+长进度条）/ 右区（最后输入+AI 回复两行堆叠右对齐），
+     全部垂直居中、水平 flex 填满无大片空白；底部 meta/输入条照常。普通纵向窗格不受影响
+     （.pm-right 纵向态为 display:contents 透明分组，user/preview 仍是 pmask 直接子项，纵向布局不变）。 */
+  .pm-right { display: contents; }
+  .pm-mid { display: none; }                                   /* 份额条为横排专用段，纵向不渲染 */
+  .pmask.st-h { flex-direction: row; align-items: center; gap: 18px; padding: 0 16px 6px; }
+  .pmask.st-h .pm-row { flex: 0 1 auto; min-width: 0; min-height: 0; padding: 0; }
+  .pmask.st-h .badge.share { display: none; }                  /* 份额改由中区大数字+条承载，不重复展示 */
+  .pmask.st-h .pm-stats, .pmask.st-h .pm-meta { display: none; } /* 年龄/计数由底部 meta 条（mfoot）照常承载 */
+  .pmask.st-h .pm-mid { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
+  .pm-share-big { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums;
+    font-size: 21px; font-weight: 600; letter-spacing: -0.02em; color: rgba(228,230,234,.92); }
+  .pm-bar { flex: 1 1 auto; min-width: 64px; height: 6px; border-radius: 3px;
+    background: rgba(228,230,234,.10); overflow: hidden; }
+  .pm-bar-fill { display: block; height: 100%; width: 0%; border-radius: 3px;
+    background: var(--state-strip); transition: width var(--t-morph) var(--ease); }
+  .pmask.st-h .pm-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+    flex: 0 1 auto; min-width: 0; max-width: 40%; }
+  .pmask.st-h .pm-user, .pmask.st-h .pm-preview { margin: 0; max-width: 100%; }
+  .pmask.st-h .pm-preview { -webkit-line-clamp: 1; }           /* 两行堆叠：user 一行 + AI 回复一行 */
   /* 徽章克制：只保留语义色徽章（work 绿 / err 红 / reply 琥珀）与安静计数/置顶；idle 无徽章（无发光无渐变） */
   .badge.attention { background: var(--warn-dim); color: #ffd9a0; }
   .badge.err       { background: rgba(239,83,80,.14); color: #ff9e97; }
@@ -196,6 +249,7 @@ const mk = (name, opts = {}) => ({
   id: "s" + (++idSeq), name,
   running: !!opts.running, pinned: !!opts.pinned,
   lastMin: opts.lastMin ?? 60,
+  bornAt: Date.now() - (opts.lastMin ?? 60) * 60000,   // v3：会话年龄基准（蒙版中部模块 / 底部 meta 条展示用）
   msgs: opts.msgs || [["sys", "会话就绪"]],
   rendered: 1,
 });
@@ -303,6 +357,45 @@ function allocateMin(values, minRatios, importances) {
 const nominalW = () => tilesEl.clientWidth || 1280;
 const nominalH = () => tilesEl.clientHeight || 720;
 
+/* v3 反馈③：窄窗格输入适配 —— 窗格像素宽 <160px 时输入条收缩为紧凑形态（✎ 全宽按钮＝聚焦入口），
+   宽窗格完整显示「输入框＋发送」。宽度优先真实布局（clientWidth / rect），
+   无布局环境回退「列份额×标称宽」估算。语义不变：点击输入框＝聚焦；紧凑形态点击 ✎＝聚焦。 */
+const PIN_COMPACT_MAX = 160;
+function paneWidthPx(p, fallback) {
+  const cw = p.pane.clientWidth;
+  if (cw > 0) return cw;
+  let r = null;
+  try { r = p.pane.getBoundingClientRect(); } catch { r = null; }
+  return (r && r.width > 0) ? r.width : (fallback || 0);
+}
+function syncPinput(p, widthPx) {
+  const compact = widthPx > 0 && widthPx < PIN_COMPACT_MAX;
+  if (p.lastCompact === compact) return;
+  p.lastCompact = compact;
+  p.pane.classList.toggle("pin-compact", compact);
+  p.pinBtn.textContent = compact ? "✎" : "发送";
+  p.pinBtn.title = compact ? "输入=聚焦" : "发送";
+}
+
+/* v4：横向长窗格蒙版判定 —— 宽 ≥ 高×1.6 且 宽 ≥ 480px → 蒙版挂 .st-h（单行三段横排）。
+   高度读取与 paneWidthPx 同策略：clientHeight 优先（真实布局），rect 次之，无布局环境回退估算。
+   resize / 结构变化 / 评分变化都会经 relayout 重判；lastHz 缓存避免每帧重写 class。 */
+const ST_H_MIN_W = 480;
+const ST_H_RATIO = 1.6;
+function paneHeightPx(p, fallback) {
+  const ch = p.pane.clientHeight;
+  if (ch > 0) return ch;
+  let r = null;
+  try { r = p.pane.getBoundingClientRect(); } catch { r = null; }
+  return (r && r.height > 0) ? r.height : (fallback || 0);
+}
+function syncMaskOrientation(p, widthPx, heightPx) {
+  const hz = widthPx >= ST_H_MIN_W && heightPx > 0 && widthPx >= heightPx * ST_H_RATIO;
+  if (p.lastHz === hz) return;
+  p.lastHz = hz;
+  p.pmask.classList.toggle("st-h", hz);
+}
+
 /* ================= 列/格 DOM：只建一次、入列即定座，永不重排 ================= */
 function newCol(ids = []) {
   const rec = { name: "列 " + (++colSeq), ids: [], el: null, cellsEl: null, lastGrow: -1 };
@@ -377,11 +470,16 @@ function ensurePane(s, rec) {
   pane.style.setProperty("--i", Math.min(slot, 7));
   pane.innerHTML = `<div class="phead"><span class="dot"></span><span class="pname"></span><button class="xbtn" title="关闭窗格">✖</button></div>
     <div class="msgs"></div>
+    <div class="mfoot"><span class="mf-state"></span><span class="mf-meta"></span></div>
     <div class="pinput"><input placeholder="输入=聚焦"><button>发送</button></div>
     <div class="pmask" aria-hidden="true">
       <div class="pm-row"><span class="dot"></span><span class="pm-name"></span><span class="pm-badges"></span><span class="badge share"></span></div>
-      <div class="pm-user"></div>
-      <div class="pm-preview"></div>
+      <div class="pm-mid"><span class="pm-share-big"></span><span class="pm-bar"><span class="pm-bar-fill"></span></span></div>
+      <div class="pm-right">
+        <div class="pm-user"></div>
+        <div class="pm-preview"></div>
+      </div>
+      <div class="pm-stats"><span class="pm-ico"></span><span class="pm-age"></span><span class="pm-count"></span></div>
       <div class="pm-meta"></div>
       <span class="pm-dot"></span>
     </div>`;
@@ -398,7 +496,8 @@ function ensurePane(s, rec) {
   input.addEventListener("focus", () => { focusId = s.id; s.lastTs = Date.now(); s.unread = 0; applyFocusClasses(); scheduleRelayout(); });
   input.addEventListener("input", () => { s.lastTs = Date.now(); focusId = s.id; });
   const send = () => {
-    const t = input.value.trim(); if (!t) return;
+    const t = input.value.trim();
+    if (!t) { setFocus(s.id); return; }   // 空输入（含紧凑形态的 ✎ 按钮）＝ 聚焦，语义不变
     s.msgs.push(["user", t]); s.lastMin = 0; s.lastTs = Date.now();
     input.value = "";
     if (!s.running) { s.running = true; s._ticks = 0; s.unread = 0; log(`「${s.name}」收到输入开始工作 —— 本格与所在列抢面积，其余让出（总面积不变）`); }
@@ -408,7 +507,11 @@ function ensurePane(s, rec) {
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
   const recP = { pane, xbtn, msgsEl: pane.querySelector(".msgs"), lastGrow: -1, lastBadgeSig: null, slot,
     pmask: pane.querySelector(".pmask"), pmbadges: pane.querySelector(".pm-badges"), pmname: pane.querySelector(".pm-name"),
-    pshare: pane.querySelector(".pmask .badge.share"), puser: pane.querySelector(".pm-user"), ppreview: pane.querySelector(".pm-preview"), pmeta: pane.querySelector(".pm-meta"), lastMaskSig: null };
+    pshare: pane.querySelector(".pmask .badge.share"), puser: pane.querySelector(".pm-user"), ppreview: pane.querySelector(".pm-preview"), pmeta: pane.querySelector(".pm-meta"), lastMaskSig: null,
+    pinBtn: pane.querySelector(".pinput button"), lastCompact: null,
+    pico: pane.querySelector(".pm-ico"), page: pane.querySelector(".pm-age"), pcount: pane.querySelector(".pm-count"),
+    pshareBig: pane.querySelector(".pm-share-big"), pbarFill: pane.querySelector(".pm-bar-fill"), lastHz: null,
+    mfs: pane.querySelector(".mf-state"), mfm: pane.querySelector(".mf-meta") };
   recP.pmname.textContent = s.name; recP.pmname.title = s.name;
   pane.tabIndex = 0;
   pane.addEventListener("keydown", (e) => {
@@ -444,6 +547,8 @@ function scheduleRelayout() {
 
 function relayout(reason) {
   // 位置冻结：此处永不改动列序/格序，只算尺寸
+  const tilesW = nominalW();   // v3/v4：窄窗格 / 横向蒙版判定的宽度估算基准（无布局环境回退）
+  const tilesH = nominalH();   // v4：横向蒙版判定的高度估算基准（无布局环境回退）
   // ① 列宽：列评分和 → 幂分配；每列最小宽 = 列内窗格蒙版数据面板的动态最小值
   const colScores = colRecs.map(r => r.ids.reduce((t, id) => t + score(byId(id)), 0));
   const colMins = colRecs.map(r => Math.max(...r.ids.map(id => minShareOf(id, nominalW(), 0).w), 0.06));
@@ -466,6 +571,9 @@ function relayout(reason) {
       const s = byId(id);
       const area = colShares[ci] * cellShares[ri];   // 窗格真实面积份额 = 列宽份额 × 格高份额
       areaMap.set(id, area);
+      const wpx = paneWidthPx(p, colShares[ci] * tilesW);
+      syncPinput(p, wpx);                                        // v3 反馈③：窄窗格输入条收缩适配
+      syncMaskOrientation(p, wpx, paneHeightPx(p, cellShares[ri] * tilesH));   // v4：横向长窗格蒙版重判
       p.pane.classList.toggle("running", s.running);
       p.pane.classList.toggle("focused", s.id === focusId);
       p.pane.style.setProperty("--i", s.id === focusId ? 0 : Math.min(p.slot, 7)); // 聚焦领先波纹
@@ -515,6 +623,7 @@ function renderMsgs(s) {
 
 /* ================= 蒙版：状态互斥判定 + 三档降级渲染 ================= */
 const fmtMin = (m) => m < 1 ? "刚刚" : m < 60 ? Math.round(m) + " 分钟前" : Math.round(m / 60) + " 小时前";
+const STATE_ICO = { work: "▶", err: "✕", reply: "◆", waityou: "✎", idle: "○" };   // v3 反馈②：空闲窗格状态图标
 const stClip = (tier) => tier === 0 ? 24 : tier === 1 ? 40 : 60;
 function maskState(s, area) {
   const tier = area < 0.12 ? 0 : area < 0.22 ? 1 : 2;
@@ -543,7 +652,7 @@ function maskState(s, area) {
   const clip = stClip(tier);   // 面积越小截断越短（数据仍在，显示行数由 CSS clamp 控制）
   if (preview.length > clip) preview = preview.slice(0, clip) + "…";
   if (lastUser.length > Math.min(clip, 48)) lastUser = lastUser.slice(0, Math.min(clip, 48)) + "…";
-  return { key, tier, label, badgeCls, meta, preview, lastUser, area };
+  return { key, tier, label, badgeCls, meta, preview, lastUser, area, ico: STATE_ICO[key] };
 }
 function renderMask(p, s, st) {
   p.pane.dataset.state = st.key;
@@ -557,9 +666,19 @@ function renderMask(p, s, st) {
   if ((s.unread || 0) > 0) put("badge unread", s.unread > 99 ? "99+" : String(s.unread));
   if (s.pinned) put("badge pin", "置顶");
   p.pshare.textContent = Math.round(st.area * 100) + "%";
+  /* v4：横向态中区——份额大数字 + 进度条（fill=面积份额，颜色随状态条） */
+  if (p.pshareBig) p.pshareBig.textContent = Math.round(st.area * 100) + "%";
+  if (p.pbarFill) p.pbarFill.style.width = Math.min(100, Math.round(st.area * 100)) + "%";
   p.puser.textContent = st.lastUser ? "你：" + st.lastUser : "";
   p.ppreview.textContent = st.preview;
   p.pmeta.textContent = st.meta;
+  /* v3 反馈②：中部信息模块（状态图标/会话年龄/消息数）填满蒙版剩余空间 + 聚焦窗格底部 meta 条 */
+  p.pico.textContent = st.ico;
+  const ageMin = Math.max(0, (Date.now() - (s.bornAt || Date.now())) / 60000);
+  p.page.textContent = "已建立 " + fmtMin(ageMin);
+  p.pcount.textContent = s.msgs.length + " 条消息";
+  p.mfs.textContent = st.label;
+  p.mfm.textContent = "最近活跃 " + fmtMin(s.lastMin) + " · 已建立 " + fmtMin(ageMin) + " · " + s.msgs.length + " 条消息";
 }
 
 function renderHud(areaMap) {
@@ -636,6 +755,15 @@ document.getElementById("errBtn").onclick = () => {
   log(`模拟：「${s.name}」出错 → 蒙版转红 err 态（点击查看）`);
   scheduleRelayout();
 };
+
+/* v4：窗口 resize 即时重判像素级适配（pinput 紧凑形态 / 蒙版横向布局 st-h）——
+   与评分无关，自动布局关闭时也生效（同结构操作口径） */
+let resizeQueued = false;
+window.addEventListener("resize", () => {
+  if (resizeQueued) return;
+  resizeQueued = true;
+  requestAnimationFrame(() => { resizeQueued = false; relayout("resize"); });
+});
 
 /* ================= 初始状态：3 列（3+2+3）模拟已拆分的宿主工作区 ================= */
 newCol([sessions[0].id, sessions[1].id, sessions[2].id]);

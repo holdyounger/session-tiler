@@ -1299,27 +1299,37 @@ function cellScoreOf(el: HTMLElement, host: ControlUiHost): number {
   return v;
 }
 
+function cellWeightOf(el: HTMLElement, host: ControlUiHost): number {
+  const s = matchSessionByTitle(host, paneSessionTitle(el));
+  if (!s) return 1;
+  const focused = el.classList.contains("chat-split-view__cell--active") || s.key === host.sessions.selectedKey;
+  if (focused) return 120;
+  if (isActive(s)) return 100;
+  if (s.unread === true) return 40;
+  return 1; // 空闲/等你输入：压条（F4 激进语义，weight≈0）
+}
+
 function balanceTick(host: ControlUiHost): void {
-  if (!loadJson<BalancePrefs>(BAL_KEY, { enabled: true }).enabled) return;
-  const cols = [...document.querySelectorAll<HTMLElement>(".chat-split-view__column")];
-  if (!cols.length) return;
+  if (!loadJson<BalancePrefs>(BAL_KEY, { enabled: true }).enabled) {
+    for (const v of document.querySelectorAll<HTMLElement>(".chat-split-view")) v.classList.remove("st-balance-on");
+    return;
+  }
+  for (const v of document.querySelectorAll<HTMLElement>(".chat-split-view")) v.classList.add("st-balance-on");
+  const colEls = [...document.querySelectorAll<HTMLElement>(".chat-split-view__column")];
+  if (!colEls.length) return;
   const vh = window.innerHeight || 720;
-  for (const col of cols) {
-    // 格级（格高）零和分配：列结构不动，列内格按评分伸缩
+  for (const col of colEls) {
+    // F4 激进语义（小M 2026-12-06 BUG3）：聚焦/工作吃大头，闲置/等待压条；列结构冻结不动
     const cells = [...col.querySelectorAll<HTMLElement>(":scope > .chat-split-view__cell")];
-    const cellScores = cells.map((c) => cellScoreOf(c, host));
-    const cellShares = allocateBal(cellScores, 120 / vh); // 保底下调：闲置格压缩，工作/当前格拿到大头
+    const weights = cells.map((c) => cellWeightOf(c, host));
+    const shares = allocateBal(weights, 52 / vh); // 地板 52px：闲置格只保硬条
     cells.forEach((cell, j) => {
-      cell.style.flexGrow = String(Math.max(1, Math.round(cellShares[j] * 1000)));
-      cell.style.flexBasis = "0";
-      // F2（REQ-20261206）：格 min-height 分档覆盖——打破宿主 200px 地板，让评分拉开格高差
-      // idle 52 / 有数据 88 / 聚焦不覆盖（宿主 200 生效）；蒙版失效或关闭态保底 110（内容可用性）
-      const cs = matchSessionByTitle(host, paneSessionTitle(cell));
-      const focused = cell.classList.contains("chat-split-view__cell--active") || cs?.key === host.sessions.selectedKey;
-      const maskOn = !!maskRuntime.layer;
-      let minH = 110;
-      if (maskOn) minH = focused ? 200 : cs && (isActive(cs) || cs.unread === true) ? 88 : 52;
-      cell.style.minHeight = focused && !maskOn ? "" : minH + "px";
+      const s = matchSessionByTitle(host, paneSessionTitle(cell));
+      const focused = cell.classList.contains("chat-split-view__cell--active") || s?.key === host.sessions.selectedKey;
+      const working = s ? isActive(s) : false;
+      // CSS 变量注入（BUG2 根治）：宿主 SolidJS 重渲染只重写自己的内联 style，自定义属性不被管理——切换后调衡不再被打回
+      cell.style.setProperty("--st-grow", String(Math.max(1, Math.round(shares[j] * 1000))));
+      cell.style.setProperty("--st-minh", focused ? "200px" : working || s?.unread === true ? "88px" : "52px");
     });
   }
 }

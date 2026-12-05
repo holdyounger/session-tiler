@@ -94,13 +94,13 @@ const mk = (name, agent, opts = {}) => ({
   lastMin: opts.lastMin ?? 30, preview: opts.preview || "（暂无消息）",
 });
 let sessions = [
-  mk("内存保护引擎崩溃分析", "main", { running: true, preview: "正在遍历权限检查调用栈，已定位崩溃帧…", lastMin: 1 }),
+  mk("内存崩溃栈分析", "main", { running: true, preview: "正在遍历权限校验调用栈，已定位崩溃帧…", lastMin: 1 }),
   mk("CI 构建排障", "main", { preview: "工具集缺失，改用覆盖参数重试。", lastMin: 3 }),
-  mk("白名单需求联调", "main", { unread: true, preview: "放行点需要补精确匹配分支。", lastMin: 8 }),
-  mk("网络检测 IP 段改造", "main", { preview: "字段映射已预留，等驱动版本门禁。", lastMin: 25 }),
-  mk("技术日报", "main", { preview: "今日构建记录已推送。", lastMin: 90 }),
-  mk("PHP 探针 CVE 检测", "main", { preview: "三条检测规则待评审。", lastMin: 200, pinned: true }),
-  mk("虚拟机批量验证", "sub", { preview: "断言 10/10 全绿。", lastMin: 400 }),
+  mk("规则白名单评审", "main", { unread: true, preview: "白名单放行点需要补精确匹配分支。", lastMin: 8 }),
+  mk("网段策略改造", "main", { preview: "结构体 End 字段已预留，等驱动 1022 版本门禁。", lastMin: 25 }),
+  mk("站点日报", "main", { preview: "今日构建记录已推送。", lastMin: 90 }),
+  mk("CVE 检测脚本", "main", { preview: "三条检测规则待评审。", lastMin: 200, pinned: true }),
+  mk("VM 现场批量验证", "sub", { preview: "断言 10/10 全绿。", lastMin: 400 }),
   mk("临时记事", "main", { preview: "别忘了换校验码。", lastMin: 1500 }),
 ];
 let typingId = null, auto = true, layoutIdx = 0;

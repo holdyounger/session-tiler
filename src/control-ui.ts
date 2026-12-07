@@ -1448,7 +1448,7 @@ function maskTick(host: ControlUiHost): void {
       layer.append(mask);
       mp = { el, mask, sig: "", icoEl: mask.querySelector<HTMLElement>(".st-pm-ico")!, lastIconSig: "" };
       maskRuntime.panes.set(el, mp);
-      renderIcon(mp, s, title); // 身份 icon：建格渲染一次（§5.6）；此后仅签名变化才写
+      // 建格渲染由本 tick 下方无条件 renderIcon(seq) 承担（同一调用内，免双写）
     }
     const r = el.getBoundingClientRect();
     const st = maskStateOf(s, paneWidth, area, s ? subActiveCount.get(s.key) ?? 0 : 0, r.height);
@@ -1460,7 +1460,7 @@ function maskTick(host: ControlUiHost): void {
       mp.sig = sig;
       renderMask(mp, s, st, title, hotkey);
     }
-    renderIcon(mp, s, title); // 独立签名 hue:glyph 幂等：热路径仅字符串比对，签名不变零 DOM 写入（§5.6）
+    renderIcon(mp, s, title, sIdx >= 0 ? String(sIdx + 1) : ""); // 双元素：序号=spatialSlots 空间位（与 Ctrl+Alt+N 同源同值）；hue:glyph:seq 签名幂等零多余写入（§5.6）
     const compact = r.height < 110;
     mp.mask.classList.toggle("st-compact", compact);
     mp.mask.classList.toggle("st-tier0", compact || st.tier === 0);

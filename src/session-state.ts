@@ -39,7 +39,7 @@ export function isRowActive(r: SubBusyRow): boolean {
  *   - 边来源双向互证：子行 parentSessionKey ∪ 父行 childSessions（任一投影裁剪字段不断链）
  *   - fork 行（forkedFromParent=true）不向上传递（副本≠委派，fork 源不因 fork 内活动而变化）
  *   - 终态行（done/failed/interrupted/killed/timeout）不计数，但其子树继续向上传递
- *   - 记忆化 DFS，环引用安全
+ *   - 记忆化 DFS，环引用安全；返回 map 只包含有活跃后代的键（0 计数不落 map，消费方 ?? 0 兜底）
  */
 export function activeDescendants(rows: readonly SubBusyRow[]): Map<string, number> {
   const byKey = new Map<string, SubBusyRow>();
@@ -62,11 +62,11 @@ export function activeDescendants(rows: readonly SubBusyRow[]): Map<string, numb
     }
   }
 
-  const memo = new Map<string, number>();
+  const memo = new Map<string, number>(); // 对外契约：只存正计数
+  const done = new Set<string>();
   const visiting = new Set<string>();
   const countOf = (key: string): number => {
-    const hit = memo.get(key);
-    if (hit != null) return hit;
+    if (done.has(key)) return memo.get(key) ?? 0;
     if (visiting.has(key)) return 0; // 防环
     visiting.add(key);
     let n = 0;
@@ -75,10 +75,12 @@ export function activeDescendants(rows: readonly SubBusyRow[]): Map<string, numb
       n += countOf(c.key);
     }
     visiting.delete(key);
-    memo.set(key, n);
+    done.add(key);
+    if (n > 0) memo.set(key, n);
     return n;
   };
   for (const r of rows ?? []) if (r && r.key) countOf(r.key);
+  for (const key of [...childrenOf.keys()]) countOf(key); // 被引用的父键（可能非名册行）也补齐
   return memo;
 }
 

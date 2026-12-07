@@ -1188,7 +1188,7 @@ export function maskStateOf(s: ControlUiSession | null, paneWidth: number, area:
   const activityMs = s ? (s.lastActivityAt ?? s.updatedAt ?? s.lastAssistantMessage?.timestamp ?? 0) : 0;
   const waitMin = activityMs > 0 ? Math.max((now - activityMs) / 60000, 0) : 0;
   const base = { tier, area, when };
-  if (!s) return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲", lastUser: "", preview: "", unread: false, ntitle: NTITLES.idle, body: "", actionHint: "", durMin: 0, durCapLabel: "闲置", ratio: 0, level: "neutral", ...base };
+  if (!s) return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲", lastUser: "", preview: "", unread: false, ntitle: NTITLES.idle(agentName), body: "", actionHint: "", durMin: 0, durCapLabel: "闲置", ratio: 0, level: "neutral", ...base };
   const working = s.hasActiveRun === true || s.status === "running" || s.status === "queued";
   const unread = s.unread === true;
   const lastUser = s.lastMessagePreview ? clipText(s.lastMessagePreview, tier === 0 ? 24 : tier === 1 ? 60 : 120) : "";
@@ -1233,7 +1233,7 @@ export function maskStateOf(s: ControlUiSession | null, paneWidth: number, area:
   const durMin = Math.min(waitMin, DUR_CAPS.IDLE);
   return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲 " + when, lastUser: "", preview: "", unread: false,
     durMin, durCapLabel: "闲置", ratio: Math.min(durMin / DUR_CAPS.IDLE, 1), level: "neutral",
-    ntitle: NTITLES.idle, body: "", actionHint: "", ...base };
+    ntitle: NTITLES.idle(agentName), body: "", actionHint: "", ...base };
 }
 
 function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, paneTitle: string, hotkey: string): void {

@@ -1,6 +1,8 @@
 import { defineControlUiPlugin, } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder } from "./hotkey.js";
+import { activeDescendants, isBusyRow } from "./session-state.js";
 import { ICON_CSS, MASK_HEAD_HTML, renderIcon } from "./session-icon.js";
+import { assignByTitles, matchRowsByTitle, sessionTitle } from "./pane-match.js";
 import "./control-ui.css";
 const PREFS_KEY = "session-tiler.prefs.v1";
 const PINS_KEY = "session-tiler.pins.v1";
@@ -89,6 +91,20 @@ const state = {
 function isActive(s) {
     return s.hasActiveRun === true || s.status === "running" || s.status === "queued";
 }
+/* ---- 等待子任务（REQ-20261207-waitsub 第二轮）：派生子树活跃度沿 parentSessionKey 向上传递 ----
+   多级派生树（根 → dashboard 子 → 子智能体）的根会话也能感知深层在工作；fork 边不传递。 */
+let subActiveCount = new Map();
+/** 合并主名册与观察查询行后重算子树活跃映射（rankedSessions / maskTick / balanceTick 入口调用） */
+function refreshSubBusy(host) {
+    const rows = host.sessions.rows ?? [];
+    const seen = new Set(rows.map((r) => r.key));
+    const merged = [...rows, ...extraRows.filter((e) => !seen.has(e.key))];
+    subActiveCount = activeDescendants(merged);
+}
+/** 忙碌语义：自身运行中 或 派生子树中有活跃后代（等待子任务返回） */
+function isBusy(s) {
+    return isBusyRow(s, subActiveCount);
+}
 /** R1（DEF-06）：时间戳合法性钳制——非法/未来时间戳不得得 recency 分。 */
 function recencyScore(s, now) {
     const t = s.lastActivityAt ?? s.updatedAt ?? s.lastAssistantMessage?.timestamp ?? 0;
@@ -105,13 +121,11 @@ function recencyScore(s, now) {
         return 6;
     return 0;
 }
-function sessionTitle(s) {
-    return s.displayName || s.label || s.derivedTitle || s.autoLabel || s.key;
-}
+/* sessionTitle 已收敛至 pane-match.ts（2026-12-07 P1 塌缩修复：匹配核心纯函数化） */
 /** 分数越高越靠前：工作中 > 输入中/选中 > 手动钉选 > 最近活跃。 */
 function score(s, selectedKey, now) {
     let v = 0;
-    if (isActive(s))
+    if (isBusy(s))
         v += 100;
     if (s.key === selectedKey)
         v += 80;
@@ -139,6 +153,7 @@ function mergeExtraIntoRoster(rosterRow, extraRow) {
 }
 function rankedSessions(host, rowsOverride) {
     const now = Date.now();
+    refreshSubBusy(host); // REQ-20261207-waitsub：评分前重算（等待子智能体=忙碌）
     const rows = rowsOverride ?? host.sessions.rows;
     const byKey = new Map();
     for (const row of rows)
@@ -222,7 +237,7 @@ function createRenderScheduler(render) {
 function buildCard(host, s, rank) {
     const card = document.createElement("article");
     card.className = `st-card rank${Math.min(rank, 5)}`;
-    if (isActive(s))
+    if (isBusy(s))
         card.classList.add("st-active");
     if (s.key === host.sessions.selectedKey)
         card.classList.add("st-selected");
@@ -232,7 +247,7 @@ function buildCard(host, s, rank) {
     head.className = "st-card-head";
     const dot = document.createElement("span");
     dot.className = "st-dot";
-    dot.title = isActive(s) ? "运行中" : "空闲";
+    dot.title = isBusy(s) ? (isActive(s) ? "运行中" : "子代理执行中") : "空闲";
     const title = document.createElement("span");
     title.className = "st-title";
     title.textContent = sessionTitle(s);
@@ -554,10 +569,10 @@ function mountSessionWall(host, getSessions, opts) {
                 }
                 const slim = share < 0.13;
                 p.pane.classList.toggle("slim", slim);
-                p.pane.classList.toggle("running", isActive(s));
+                p.pane.classList.toggle("running", isBusy(s));
                 const focused = s.key === selectedKey || wallFocusKey === s.key;
                 p.pane.classList.toggle("focused", focused);
-                const sig = `${focused ? "F" : ""}${isActive(s) ? "W" : ""}${Math.round(share * 100)}`;
+                const sig = `${focused ? "F" : ""}${isBusy(s) ? (isActive(s) ? "W" : "S") : ""}${Math.round(share * 100)}`;
                 if (p.lastBadgeSig !== sig) {
                     p.lastBadgeSig = sig;
                     p.badgesEl.textContent = "";
@@ -567,10 +582,10 @@ function mountSessionWall(host, getSessions, opts) {
                         b.textContent = "聚焦";
                         p.badgesEl.append(b);
                     }
-                    if (isActive(s)) {
+                    if (isBusy(s)) {
                         const b = document.createElement("span");
-                        b.className = "st-pane-badge work";
-                        b.textContent = "工作中";
+                        b.className = isActive(s) ? "st-pane-badge work" : "st-pane-badge waitsub";
+                        b.textContent = isActive(s) ? "工作中" : "子代理执行中";
                         p.badgesEl.append(b);
                     }
                     const pc = document.createElement("span");
@@ -645,7 +660,7 @@ function mountHud(host, getSessions) {
         ranked.forEach((s, i) => {
             const li = document.createElement("li");
             li.className = "st-hud-item";
-            if (isActive(s))
+            if (isBusy(s))
                 li.classList.add("st-active");
             if (s.key === host.sessions.selectedKey)
                 li.classList.add("st-selected");
@@ -785,7 +800,7 @@ function mountSplitLayoutManager(scope, host) {
                 const focused = host ? isFocusedCell(cell, host) : cell.classList.contains("chat-split-view__cell--active");
                 if (focused)
                     return 260;
-                const s = host ? matchSessionByTitle(host, paneSessionTitle(cell)) : null;
+                const s = host ? resolvePaneSession(host, cell) : null;
                 if (s && (isActive(s) || s.unread === true))
                     w = Math.max(w, 150);
             }
@@ -941,14 +956,17 @@ const MASK_CSS = [
     ".st-pmask[data-state=\"reply\"]{--st-mask-bg:#332a14;--st-mask-bg2:#2c2410}",
     ".st-pmask[data-state=\"waityou\"]{--st-mask-bg:#2f2713;--st-mask-bg2:#292210}",
     ".st-pmask[data-state=\"err\"]{--st-mask-bg:#361d1d;--st-mask-bg2:#2e1818}",
+    ".st-pmask[data-state=\"waitsub\"]{--st-mask-bg:#122b2e;--st-mask-bg2:#0e2326}",
     /* 五态底色（浅色主题：宿主 data-theme-mode=light） */
     "[data-theme-mode=\"light\"] .st-pmask{--st-mask-bg:#e9ebef;--st-mask-bg2:#e2e5ea}[data-theme-mode=\"light\"] .st-pmask[data-state=\"work\"]{--st-mask-bg:#dfefe2;--st-mask-bg2:#d5e9d9}[data-theme-mode=\"light\"] .st-pmask[data-state=\"reply\"]{--st-mask-bg:#f8ead0;--st-mask-bg2:#f4e2c0}[data-theme-mode=\"light\"] .st-pmask[data-state=\"waityou\"]{--st-mask-bg:#f7e9cf;--st-mask-bg2:#f3e1bd}[data-theme-mode=\"light\"] .st-pmask[data-state=\"err\"]{--st-mask-bg:#f8e4e4;--st-mask-bg2:#f4d9d9}",
+    "[data-theme-mode=\"light\"] .st-pmask[data-state=\"waitsub\"]{--st-mask-bg:#d8ebe7;--st-mask-bg2:#cde5e0}",
     /* P1 通知卡：状态色左边条（::before 相对 pmask 定位） */
     ".st-pmask::before{content:\"\";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--st-side,#5c636e)}",
     ".st-pmask[data-state=\"work\"]{--st-side:#4caf50}",
     ".st-pmask[data-state=\"reply\"]{--st-side:#4f8cff}",
     ".st-pmask[data-state=\"waityou\"]{--st-side:#ffb74d}",
     ".st-pmask[data-state=\"err\"]{--st-side:#ef5350}",
+    ".st-pmask[data-state=\"waitsub\"]{--st-side:#26a69a}",
     /* hover 退霜：整板透明度降低露出窗格原内容 */
     ".st-pmask.st-hover{opacity:.28;transition-delay:0ms}",
     ".st-pmask{transition:opacity 220ms cubic-bezier(.22,.8,.3,1)}",
@@ -960,6 +978,7 @@ const MASK_CSS = [
     ".st-pmask[data-state=\"work\"] .st-pm-dot{background:#4caf50;box-shadow:0 0 6px #4caf50}",
     ".st-pmask[data-state=\"err\"] .st-pm-dot{background:#ef5350}",
     ".st-pmask[data-state=\"waityou\"] .st-pm-dot{background:#ffb74d}",
+    ".st-pmask[data-state=\"waitsub\"] .st-pm-dot{background:#26a69a;box-shadow:0 0 6px #26a69a}",
     ".st-pm-name{flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--chat-text,var(--text,#e4e6ea));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
     ".st-pm-time{flex:none;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 48%,transparent);font-variant-numeric:tabular-nums}",
     /* 中央热力区：大状态字 + 份额大数字 + 进度条 */
@@ -1035,32 +1054,71 @@ function paneSessionTitle(el) {
     const crumb = el.querySelector(".chat-pane__crumbs");
     return (nm?.textContent || crumb?.textContent || "").trim();
 }
+/* ---- 窗格↔会话匹配（2026-12-07 P1 塌缩修复）----
+   原实现：`t.includes(title) || title.includes(t)` 双向模糊取 first match。
+   热键切换时 SolidJS 重渲染中间态里 agent-name 短暂显示 agent 名/空串（1-3 字），
+   大量 session title includes 短串 → 多格同 tick 命中同一行 → 1,2,3,4,5,6 塌缩为 1,1,1,1,1,6。
+   现拆为两层：
+   ① matchSessionByTitle：纯匹配收紧（短 title 只允许精确；反向包含限 ≥6 字 session title）——
+      精确路径行为零变化；spatialSlots/hotkey 等既有消费方自动受益（消费代码零改动）；
+   ② assignSessions：per-pane 粘滞绑定 + 同 tick 去重（maskTick 主链路批量决策）。 */
 function matchSessionByTitle(host, title) {
-    if (!title)
-        return null;
-    let best = null;
-    for (const row of host.sessions.rows ?? []) {
-        const t = sessionTitle(row);
-        if (!t)
-            continue;
-        if (t === title)
-            return row;
-        if (t.includes(title) || title.includes(t))
-            best = best ?? row;
-    }
-    return best;
+    return matchRowsByTitle(host.sessions.rows ?? [], title);
+}
+/** 窗格粘滞绑定表（pane-match.ts PaneBind）：WeakMap 随 pane 元素生命周期，key 稳定跨 roster 重建 */
+const paneBindings = new WeakMap();
+/**
+ * 批量分配（P1 塌缩修复主入口，maskTick 每 tick 调一次）：
+ * - 精确匹配立即绑定/换绑（行为零变化）；
+ * - 模糊命中需连续 2 tick 一致才换绑/转正；中间态（无候选）保持粘滞 → 不塌缩；
+ * - 同 tick 已被精确占用的 session，其余窗格模糊跳过（同名/包含关系不再多格吸附同一行）。
+ */
+export function assignSessions(host, panes) {
+    const titles = panes.map(paneSessionTitle);
+    const idx = new Map();
+    panes.forEach((el, i) => {
+        const b = paneBindings.get(el);
+        if (b)
+            idx.set(i, b);
+    });
+    const out = assignByTitles(host.sessions.rows ?? [], titles, idx);
+    panes.forEach((el, i) => paneBindings.set(el, idx.get(i) ?? { boundKey: null, streak: 0, pendingKey: null }));
+    return out;
+}
+/** 读路径（调衡/聚焦/激活等单格消费）：严格匹配优先，无命中回粘滞绑定（中间态保持既有判定）。 */
+function resolvePaneSession(host, el) {
+    const strict = matchSessionByTitle(host, paneSessionTitle(el));
+    if (strict)
+        return strict;
+    const bk = paneBindings.get(el)?.boundKey;
+    if (bk != null)
+        return (host.sessions.rows ?? []).find((r) => r.key === bk) ?? null;
+    return null;
 }
 /* 运行起点本地记录：宿主不提供 run start 时刻，首次观测到 working 即近似起点（刷新后重算，已知限制） */
 const runStartAt = new Map();
 const DUR_CAPS = { WAIT: 30, RUN: 10, ERR: 60, IDLE: 480 };
-const NTITLES = {
-    reply: "AI 已回复你的问题",
-    waityou: "AI 等你下一步指示",
-    err: "任务执行失败",
-    work: "正在执行任务",
-    idle: "空闲会话",
+/* 文案池（小M 2026-12-07 13:08：不挂 Agent 名，直接短语化；同义多变但按会话 key 哈希取词，同会话稳定不闪变） */
+const TITLE_POOLS = {
+    reply: ["已回复你的问题", "有新回复等你查看", "给你回了消息"],
+    waityou: ["等你下一步指示", "等你发话", "停在你这里", "轮到你输入了"],
+    err: ["任务执行失败"],
+    work: ["正在执行任务"],
+    waitsub: ["子任务执行中"],
+    idle: ["空闲会话"],
 };
-function maskStateOf(s, paneWidth, area, paneHeight = 0) {
+/** 按会话 key 稳定哈希取词（同会话恒定，跨会话有多样性） */
+function pickTitle(key, s) {
+    const pool = TITLE_POOLS[key];
+    if (pool.length === 1)
+        return pool[0];
+    let h = 0;
+    for (const ch of s?.key ?? "")
+        h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return pool[h % pool.length];
+}
+/** 导出供准入测试；paneHeight 供 rich 空间密度档（REQ-20261207 v2） */
+export function maskStateOf(s, paneWidth, area, subCount = 0, paneHeight = 0) {
     // 密度档位按窗格「宽度」判定（窄而高的窗格也要用完整布局填满高度，2026-12-05 蒙版空白修复）
     const tier = paneWidth < 220 ? 0 : paneWidth < 316 ? 1 : 2;
     // 空间档位（REQ-20261207 v2）：高度参与内容密度——大格富通知卡填满，消除下部空白浪费
@@ -1073,7 +1131,7 @@ function maskStateOf(s, paneWidth, area, paneHeight = 0) {
     const waitMin = activityMs > 0 ? Math.max((now - activityMs) / 60000, 0) : 0;
     const base = { tier, area, when, rich, richV };
     if (!s)
-        return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲", lastUser: "", preview: "", unread: false, ntitle: NTITLES.idle, body: "", actionHint: "", durMin: 0, durCapLabel: "闲置", ratio: 0, level: "neutral", ...base };
+        return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲", lastUser: "", preview: "", unread: false, ntitle: pickTitle("idle", null), body: "", actionHint: "", durMin: 0, durCapLabel: "闲置", ratio: 0, level: "neutral", ...base };
     const working = s.hasActiveRun === true || s.status === "running" || s.status === "queued";
     const unread = s.unread === true;
     const lastUser = s.lastMessagePreview ? clipText(s.lastMessagePreview, rich ? 200 : tier === 0 ? 24 : tier === 1 ? 60 : 120) : "";
@@ -1084,7 +1142,7 @@ function maskStateOf(s, paneWidth, area, paneHeight = 0) {
         const durMin = Math.min(waitMin, DUR_CAPS.ERR);
         return { key: "err", label: "出错 · 点击查看", badgeCls: "err", meta: "最近一次执行失败 " + when, lastUser, preview, unread,
             durMin, durCapLabel: "已失败", ratio: durMin / DUR_CAPS.ERR, level: durMin < DUR_CAPS.ERR * 0.4 ? "low" : durMin < DUR_CAPS.ERR * 0.75 ? "mid" : "high",
-            ntitle: NTITLES.err, body: s.lastMessagePreview ? clipText(s.lastMessagePreview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : "任务执行失败", actionHint: "点击查看出错现场 →", ...base };
+            ntitle: pickTitle("err", s), body: s.lastMessagePreview ? clipText(s.lastMessagePreview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : "任务执行失败", actionHint: "点击查看出错现场 →", ...base };
     }
     if (working) {
         if (!runStartAt.has(s.key))
@@ -1093,25 +1151,33 @@ function maskStateOf(s, paneWidth, area, paneHeight = 0) {
         const body = s.activitySummary?.text ? clipText(s.activitySummary.text, tier === 0 ? 40 : tier === 1 ? 90 : 170) : (preview || "正在执行…");
         return { key: "work", label: "工作中", badgeCls: "work", meta: "最近活跃 " + when, lastUser, preview, unread,
             durMin, durCapLabel: "已跑", ratio: Math.min(durMin / DUR_CAPS.RUN, 1), level: durMin < DUR_CAPS.RUN * 0.4 ? "low" : durMin < DUR_CAPS.RUN * 0.75 ? "mid" : "high",
-            ntitle: NTITLES.work, body, actionHint: "点击插队查看 →", ...base };
+            ntitle: pickTitle("work", s), body, actionHint: "点击插队查看 →", ...base };
     }
     runStartAt.delete(s.key);
+    /* waitsub（REQ-20261207-waitsub 第三轮）：短语化无前缀；派生子树活跃=外勤中，优先于 reply/waityou/idle */
+    if (subCount > 0) {
+        const durMin = Math.min(waitMin, DUR_CAPS.WAIT);
+        return { key: "waitsub", label: "子任务执行中", badgeCls: "waitsub",
+            meta: subCount + " 个子任务执行中 · " + when, lastUser, preview, unread,
+            durMin, durCapLabel: "已等", ratio: durMin / DUR_CAPS.WAIT, level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
+            ntitle: pickTitle("waitsub", s), body: subCount + " 个子任务执行中" + (preview ? " · " + clipText(preview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : ""), actionHint: "点击查看进度 →", ...base };
+    }
     if (unread) {
         const durMin = Math.min(waitMin, DUR_CAPS.WAIT);
         return { key: "reply", label: "有新回复", badgeCls: "reply", meta: when + " 到达，点击查看", lastUser, preview, unread,
             durMin, durCapLabel: "已等", ratio: durMin / DUR_CAPS.WAIT, level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
-            ntitle: NTITLES.reply, body: preview || "（无摘要）", actionHint: "点击查看回复 →", ...base };
+            ntitle: pickTitle("reply", s), body: preview || "（无摘要）", actionHint: "点击查看回复 →", ...base };
     }
     if (preview) {
         const durMin = Math.min(waitMin, DUR_CAPS.WAIT);
         return { key: "waityou", label: "等你输入", badgeCls: "waityou", meta: "等了 " + when, lastUser, preview, unread: false,
             durMin, durCapLabel: "已等", ratio: durMin / DUR_CAPS.WAIT, level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
-            ntitle: NTITLES.waityou, body: preview, actionHint: "", ...base };
+            ntitle: pickTitle("waityou", s), body: preview, actionHint: "", ...base };
     }
     const durMin = Math.min(waitMin, DUR_CAPS.IDLE);
     return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲 " + when, lastUser: "", preview: "", unread: false,
         durMin, durCapLabel: "闲置", ratio: Math.min(durMin / DUR_CAPS.IDLE, 1), level: "neutral",
-        ntitle: NTITLES.idle, body: "", actionHint: "", ...base };
+        ntitle: pickTitle("idle", s), body: "", actionHint: "", ...base };
 }
 function renderMask(mp, s, st, paneTitle, hotkey) {
     mp.mask.dataset.state = st.key;
@@ -1178,12 +1244,18 @@ function maskTick(host) {
     const layer = maskRuntime.layer;
     if (!layer)
         return;
+    refreshSubBusy(host); // REQ-20261207-waitsub：蒙版判定前重算（每 500ms 全量，无残留）
     const seen = new Set();
     const slots = spatialSlots(host); // REQ-20261207：每轮 tick 算一次空间编号（500ms 跟随布局变化）
-    for (const el of findChatPanes()) {
+    const panes = findChatPanes();
+    /* P1 塌缩修复（2026-12-07）：每轮一次批量决策（粘滞绑定 + 同 tick 去重），
+       中间态风暴期间粘滞保持 → 蒙版显示不塌缩；精确匹配路径行为零变化 */
+    const assigned = assignSessions(host, panes);
+    for (let pi = 0; pi < panes.length; pi++) {
+        const el = panes[pi];
         seen.add(el);
+        const { s } = assigned[pi];
         const title = paneSessionTitle(el);
-        const s = matchSessionByTitle(host, title);
         // 活动窗格双保险：宿主原生 --active 修饰类优先，selectedKey 匹配兜底
         const active = el.classList.contains("chat-split-view__cell--active") || (!!s && s.key === host.sessions.selectedKey);
         // 窗格面积占比（视口为基准）→ 蒙版数据密度三档
@@ -1222,7 +1294,7 @@ function maskTick(host) {
             renderIcon(mp, s, title); // 身份 icon：建格渲染一次（§5.6）；此后仅签名变化才写
         }
         const r = el.getBoundingClientRect();
-        const st = maskStateOf(s, paneWidth, area, r.height);
+        const st = maskStateOf(s, paneWidth, area, s ? subActiveCount.get(s.key) ?? 0 : 0, r.height);
         const lastMin = Math.round((s?.lastActivityAt ?? 0) / 60000);
         const sIdx = slots.findIndex((x) => x.el === el); // REQ-20261207：空间编号（列优先，左上=1）
         const hotkey = sIdx >= 0 && sIdx < 9 ? "Ctrl+Alt+" + (sIdx + 1) : "";
@@ -1250,6 +1322,7 @@ function maskTick(host) {
         if (!seen.has(el) || !el.isConnected) {
             mp.mask.remove();
             maskRuntime.panes.delete(el);
+            paneBindings.delete(el); // P1：去 tick 清理已断开窗格的粘滞绑定（重连后重新走 provisional→转正）
         }
     }
     // balanceTick 已解耦至独立 balance-layer（蒙版关闭时调衡不再死链）
@@ -1257,11 +1330,11 @@ function maskTick(host) {
 const BAL_KEY = "session-tiler.balance.v1";
 /* 旧 allocateBal（γ=0.45 均权幂分配）已退役（REQ-20261207 v2）：格级/列级均改用聚焦抢占 allocateMin。 */
 function cellScoreOf(el, host) {
-    const s = matchSessionByTitle(host, paneSessionTitle(el));
+    const s = resolvePaneSession(host, el);
     let v = 1;
     if (s) {
         const now = Date.now();
-        if (isActive(s))
+        if (isBusy(s))
             v += 100;
         if (s.key === host.sessions.selectedKey)
             v += 150; // 当前会话窗格显著加大（2026-12-05 优化：80→150）
@@ -1277,16 +1350,17 @@ function cellScoreOf(el, host) {
    小M 2026-12-07 拍板：用户活动窗格最高优先——非聚焦格（含工作/未读）weight=0，
    只保各自最小蒙版数据档（minHOf）；聚焦格按 score^0.6 抢剩余全部高度。 */
 function isFocusedCell(el, host) {
-    const s = matchSessionByTitle(host, paneSessionTitle(el));
+    const s = resolvePaneSession(host, el);
     return el.classList.contains("chat-split-view__cell--active") || (!!s && s.key === host.sessions.selectedKey);
 }
-/** 动态最小高度（px）：聚焦 300 / 有状态数据(工作|未读) 132（头部+标题+两行正文+元数据+条完整可见）/ 纯闲置 96。
-    2026-12-07 11:11 小M 反馈：88/52 档压缩太极限，蒙版数据显示不全 → 抬高。 */
+/** 动态最小高度（px）：聚焦 300 / 有状态数据(工作|等待子任务|未读) 132（头部+标题+两行正文+元数据+条完整可见）/ 纯闲置 96。
+    2026-12-07 11:11 小M 反馈：88/52 档压缩太极限，蒙版数据显示不全 → 抬高。
+    REQ-20261207-waitsub：等待子任务（isBusy）按「有状态数据」档 132 处理，不压成闲置条。 */
 function minHOf(el, host) {
     if (isFocusedCell(el, host))
         return 300;
-    const s = matchSessionByTitle(host, paneSessionTitle(el));
-    if (s && (isActive(s) || s.unread === true))
+    const s = resolvePaneSession(host, el);
+    if (s && (isBusy(s) || s.unread === true))
         return 132;
     return 96;
 }
@@ -1320,6 +1394,7 @@ export function balanceTick(host) {
     }
     for (const v of document.querySelectorAll(".chat-split-view"))
         v.classList.add("st-balance-on");
+    refreshSubBusy(host); // REQ-20261207-waitsub：调衡权重前重算
     const colEls = [...document.querySelectorAll(".chat-split-view__column")];
     if (!colEls.length)
         return;
@@ -1370,7 +1445,7 @@ function startHotkeyLayer(host) {
         getSlot: (n) => spatialSlots(host)[n - 1] ?? null,
         // 聚焦窗格实际实现：宿主选中态切换（sessions.open 官方语义），蒙版/调衡 tick 自动跟随呈现
         activatePane: (el) => {
-            const s = matchSessionByTitle(host, paneSessionTitle(el));
+            const s = resolvePaneSession(host, el); // 粘滞回退：中间态不再误开模糊 first match 会话
             if (s)
                 openMain(host, s);
             else

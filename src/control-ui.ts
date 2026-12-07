@@ -9,6 +9,7 @@ import { handleHotkey, spatialOrder, type HotkeyDeps, type HotkeySlot } from "./
 import { activeDescendants, isBusyRow, type SubBusyRow } from "./session-state.js";
 import { ICON_CSS, MASK_HEAD_HTML, identOf, renderIcon, startListBadgeLayer, type ListBadgeRuntime } from "./session-icon.js";
 import { assignByTitles, matchRowsByTitle, sessionTitle, type PaneAssign, type PaneBind } from "./pane-match.js";
+import { ageStepOf, fadeHexColor } from "./wait-fade.js";
 import "./control-ui.css";
 
 /* ------------------------------------------------------------------ */
@@ -1085,10 +1086,11 @@ const MASK_CSS = [
   /* 头部 */
   ".st-pm-head{flex:0 0 auto;display:flex;align-items:center;gap:6px;min-height:26px;padding:5px 8px;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent)}",
   ".st-pm-dot{flex:none;width:8px;height:8px;border-radius:50%;background:rgba(127,127,127,.5)}",
-  ".st-pmask[data-state=\"work\"] .st-pm-dot{background:#4caf50;box-shadow:0 0 6px #4caf50}",
-  ".st-pmask[data-state=\"err\"] .st-pm-dot{background:#ef5350}",
-  ".st-pmask[data-state=\"waityou\"] .st-pm-dot{background:#ffb74d}",
-  ".st-pmask[data-state=\"waitsub\"] .st-pm-dot{background:#26a69a;box-shadow:0 0 6px #26a69a}",
+  ".st-pmask[data-state=\"work\"] .st-pm-dot{background:var(--st-dot,#4caf50);box-shadow:0 0 6px #4caf50}",
+  ".st-pmask[data-state=\"err\"] .st-pm-dot{background:var(--st-dot,#ef5350)}",
+  ".st-pmask[data-state=\"waityou\"] .st-pm-dot{background:var(--st-dot,#ffb74d)}",
+  ".st-pmask[data-state=\"waitsub\"] .st-pm-dot{background:var(--st-dot,#26a69a);box-shadow:0 0 6px #26a69a}",
+  ".st-pmask[data-faded] .st-pm-dot{box-shadow:none}",
   ".st-pm-name{flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--chat-text,var(--text,#e4e6ea));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
   ".st-pm-time{flex:none;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 48%,transparent);font-variant-numeric:tabular-nums}",
   /* 中央热力区：大状态字 + 份额大数字 + 进度条 */
@@ -1389,8 +1391,25 @@ export function maskStateOf(s: ControlUiSession | null, paneWidth: number, area:
     ntitle: pickTitle("idle", s), body: "", actionHint: "", ...base };
 }
 
+/* REQ-20261207-wait-fade：六态语义色表（与 MASK_CSS 同源，衰减注入用）；reply 无专属点色（默认灰）不注入 */
+const ST_SIDE_HEX: Record<MaskView["key"], string> = { work: "#4caf50", reply: "#4f8cff", waityou: "#ffb74d", err: "#ef5350", waitsub: "#26a69a", idle: "#5c636e" };
+const ST_DOT_HEX: Partial<Record<MaskView["key"], string>> = { work: "#4caf50", err: "#ef5350", waityou: "#ffb74d", waitsub: "#26a69a" };
+
 function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, paneTitle: string, hotkey: string): void {
   mp.mask.dataset.state = st.key;
+  /* REQ-20261207-wait-fade：渐进式饱和衰减（1/3/5/7min 锚点，hue 保留）。inline 变量优先于 CSS 状态色；step 0 撤回变量回归原色；idle 灰本底低于地板由 fadeHexColor 恒定兜底 */
+  const fadeStep = st.key === "idle" ? 0 : ageStepOf(st.durMin);
+  if (fadeStep === 0) {
+    mp.mask.style.removeProperty("--st-side");
+    mp.mask.style.removeProperty("--st-dot");
+    delete mp.mask.dataset.faded;
+  } else {
+    mp.mask.style.setProperty("--st-side", fadeHexColor(ST_SIDE_HEX[st.key], fadeStep));
+    const dotHex = ST_DOT_HEX[st.key];
+    if (dotHex) mp.mask.style.setProperty("--st-dot", fadeHexColor(dotHex, fadeStep));
+    else mp.mask.style.removeProperty("--st-dot");
+    mp.mask.dataset.faded = "1";
+  }
   mp.mask.classList.toggle("st-tier0", st.tier === 0);
   mp.mask.classList.toggle("st-tier1", st.tier === 1);
   mp.mask.classList.toggle("st-tier2", st.tier === 2);

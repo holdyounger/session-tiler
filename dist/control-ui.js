@@ -1017,13 +1017,23 @@ const MASK_CSS = [
     ".st-pmask.st-rich .st-pm-ntitle{font-size:15px}",
     ".st-pmask.st-rich .st-pm-nbody{flex:1 1 auto;max-height:none}",
     ".st-pmask.st-rich[data-state=\"idle\"] .st-pm-nmeta{font-size:11px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 60%,transparent)}",
-    /* ---- REQ-20261207 v2.1 四象限补全：窄竖条 st-richv（宽<220 高≥320）——纵向填满无空白 ---- */
-    ".st-pmask.st-richv .st-pm-head{flex-wrap:wrap;row-gap:2px}",
-    ".st-pmask.st-richv .st-pm-name{white-space:normal;word-break:break-all;font-size:12px}",
+    /* ---- REQ-20261207 v2.2 窄竖条 st-richv 排版优化（已验收 demo/richv-mask richvDeltaStyle 回写，DOM 零改动）----
+       R1 head 2×2 grid：row1=dot+time 两端对齐 / row2=icon 14px+名字 12.5px/600 两行 clamp；hairline 分隔
+       R2 正文 clamp3（≥500px xl 档放宽 5 行）R3 元数据底锚 R4 呼吸间距（head pb9/名→题10/题→正7/meta pt12）R5 hotkey/naction 维持隐藏 */
+    ".st-pmask.st-richv{padding:12px 12px 10px}",
+    ".st-pmask.st-richv .st-pm-head{display:grid;grid-template-columns:auto 1fr;column-gap:6px;row-gap:9px;align-items:start;padding:0 0 9px;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent)}",
+    ".st-pmask.st-richv .st-pm-dot{grid-row:1;grid-column:1;margin-top:3px}",
+    ".st-pmask.st-richv .st-pm-time{grid-row:1;grid-column:2;justify-self:end;font-size:10px}",
+    ".st-pmask.st-richv .st-pm-ico{grid-row:2;grid-column:1;margin-top:1px}",
+    ".st-pmask.st-richv .st-ico-glyph{height:14px;min-width:14px;font-size:9px;padding:0 3px}",
+    ".st-pmask.st-richv .st-pm-name{grid-row:2;grid-column:2;font-size:12.5px;font-weight:600;line-height:1.35;white-space:normal;word-break:normal;overflow-wrap:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}",
     ".st-pmask.st-richv .st-pm-hotkey{display:none}",
-    ".st-pmask.st-richv .st-pm-ntitle{font-size:14px}",
-    ".st-pmask.st-richv .st-pm-nbody{flex:1 1 auto;max-height:none}",
-    ".st-pmask.st-richv .st-pm-nmeta{margin-top:auto}",
+    ".st-pmask.st-richv .st-pm-ntitle{margin-top:10px;font-size:13.5px;font-weight:650;line-height:1.3;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}",
+    /* nbody 的 max-height:none 承接自 v2.1 旧段（demo delta 层未含因基线已带）：豁免 tier0 1.6em 截断，正文以 clamp3/xl clamp5 为准 */
+    ".st-pmask.st-richv .st-pm-nbody{margin-top:7px;font-size:11.5px;line-height:1.6;flex:0 0 auto;max-height:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}",
+    ".st-pmask.st-richv.st-richv-xl .st-pm-nbody{-webkit-line-clamp:5}",
+    ".st-pmask.st-richv .st-pm-nmeta{margin-top:auto;padding-top:12px;font-size:9.5px}",
+    ".st-pmask.st-richv .st-pm-bar{margin-top:8px}",
     ".st-pmask.st-richv .st-pm-naction{display:none}",
     /* ---- 扁横条 st-h（高<110 且宽≥480）——单行横排，一行装下全部关键数据 ---- */
     ".st-pmask.st-h{flex-direction:row;align-items:center;gap:10px;padding:6px 12px;justify-content:flex-start}",
@@ -1297,6 +1307,8 @@ export function fmtDur(m) {
         return Math.floor(m / 60) + " 时 " + Math.round(m % 60) + " 分";
     return Math.floor(m / 1440) + " 天 " + Math.floor((m % 1440) / 60) + " 时";
 }
+/* richv 超高条阈值（demo/richv-mask richvDeltaStyle 同源）：mask 高≥500px → st-richv-xl，正文 3→5 行（proposal R2 自适应档） */
+const ST_RICHV_XL_H = 500;
 function maskTick(host) {
     const layer = maskRuntime.layer;
     if (!layer)
@@ -1369,6 +1381,7 @@ function maskTick(host) {
         const richV = !compact && r.height >= 320 && r.width < 220;
         mp.mask.classList.toggle("st-h", horizontal);
         mp.mask.classList.toggle("st-richv", richV);
+        mp.mask.classList.toggle("st-richv-xl", richV && r.height >= ST_RICHV_XL_H); // 超高条正文放宽 5 行（蒙版高度=窗格 rect 高，同源口径）
         mp.mask.style.left = r.left + "px";
         mp.mask.style.top = r.top + "px";
         mp.mask.style.width = r.width + "px";

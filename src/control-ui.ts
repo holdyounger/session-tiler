@@ -1705,12 +1705,12 @@ export default defineControlUiPlugin({
       }),
     );
 
-    // 启用替换面（session-list 墙 + workspace 列宽管理器）——复原到最后验收样子
+    // 启用替换面（workspace 列宽管理器）——session-list 替换面已废弃（1a234e3：侧栏回归原生+队列面板），
+    // 不能再 select 未注册的 tiler-session-list（会把宿主原生会话列表替换成空 → 「无最近会话/无分组」报障根因）
     let selectorStopped = false;
     const enableReplacements = (attempt = 0): void => {
       if (selectorStopped) return;
       try {
-        host.ui.selectReplacement?.("session-list", "tiler-session-list");
         host.ui.selectReplacement?.("workspace", "tiler-workspace");
       } catch (err) {
         console.warn("[session-tiler] enable replacements failed:", err);

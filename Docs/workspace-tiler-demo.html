@@ -212,15 +212,14 @@
     background: hsl(var(--st-ico-h) 52% 24%);
     color: hsl(var(--st-ico-h) 78% 80%);
   }
-  .st-ico-num {                                        /* 中性数字方块：个体身份 + 热键位 */
+  .st-ico-num {                                        /* 彩色数字方块：个体身份 + 热键位（同 session 恒色，与字形药丸同色系关联） */
     display: inline-flex; align-items: center; justify-content: center;
-    min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px;
+    min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px;
     box-sizing: border-box;
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
     font-size: 10px; font-weight: 600;
-    background: color-mix(in srgb, var(--chat-text, #e4e6ea) 10%, transparent);
-    color: color-mix(in srgb, var(--chat-text, #e4e6ea) 82%, transparent);
-    border: 1px solid color-mix(in srgb, var(--chat-text, #e4e6ea) 14%, transparent);
+    background: hsl(var(--st-ico-h) 52% 24%);
+    color: hsl(var(--st-ico-h) 78% 80%);
   }
   .pane.tier0 .st-ico-glyph { height: 14px; min-width: 14px; font-size: 8px; padding: 0 3px; }
   .pane.tier0 .st-ico-num { height: 14px; min-width: 14px; font-size: 9px; padding: 0 2px; }

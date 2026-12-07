@@ -638,9 +638,10 @@ function mountSessionWall(
         }
         const grow = Math.round(share * 1e3);
         if (p.lastGrow !== grow) {
+          const delta = Math.abs(grow - (p.lastGrow ?? 0)) / Math.max(grow, 1);
           p.pane.style.flexGrow = String(grow);
           p.lastGrow = grow;
-          markJustMoved(p.pane);
+          if (delta > 0.08) markJustMoved(p.pane);
         }
         const slim = share < 0.13;
         p.pane.classList.toggle("slim", slim);
@@ -1034,7 +1035,7 @@ const MASK_KEY = "session-tiler.mask.v1";
    unslop §9 采纳：一条 easing 曲线（与蒙版同款）；prefers-reduced-motion 禁用；
    拖拽宽限（.st-split-dragging 规则预置，接线待 DEF-14 增强项）；呼吸 = 变化窗格 outline 微亮反馈 */
 const LAYOUT_ANIM_CSS = [
-  ".st-balance-on .chat-split-view__cell{transition:flex-grow 320ms cubic-bezier(.22,.8,.3,1)}",
+  ".st-balance-on .chat-split-view__cell{transition:flex-grow 320ms cubic-bezier(.22,.8,.3,1);contain:layout style}",
   ".st-pane{transition:flex-grow 320ms cubic-bezier(.22,.8,.3,1)}",
   ".chat-split-view__column{transition:width 320ms cubic-bezier(.22,.8,.3,1)}",
   ".st-split-dragging .chat-split-view__column,.st-split-dragging .chat-split-view__cell,.st-split-dragging .st-pane{transition:none}",
@@ -1584,10 +1585,11 @@ export function balanceTick(host: ControlUiHost): void {
       const growNext = String(Math.max(1, Math.round(shares[j] * 1000)));
       cell.style.setProperty("--st-grow", growNext);
       cell.style.setProperty("--st-minh", cellMinsPx[j] + "px");
-      /* 变化微呼吸：--st-grow 变化的窗格 outline 微亮（柔和档位伴生效果） */
+      /* 变化微呼吸：--st-grow 变化的窗格 outline 微亮；幅度 >8% 才呼吸（微变化不呼吸，减频防抖） */
       if (cell.dataset.stGrowLast !== growNext) {
+        const delta = Math.abs(Number(growNext) - Number(cell.dataset.stGrowLast ?? 0)) / Math.max(Number(growNext), 1);
         cell.dataset.stGrowLast = growNext;
-        markJustMoved(cell);
+        if (delta > 0.08) markJustMoved(cell);
       }
     });
   }

@@ -1102,11 +1102,15 @@ function matchPaneSession(host, el) {
     return matchSessionByTitle(host, paneSessionTitle(el));
 }
 export function assignSessions(host, panes) {
-    /* v2.2：宿主结构化 key 精确预绑定（streak=2 稳固态，绕过标题模糊流程；绑定后模糊流程对已精确格天然跳过） */
+    /* v2.2：宿主结构化 key 精确预绑定（streak=2 稳固态，绕过标题模糊流程；绑定后模糊流程对已精确格天然跳过）
+       BUG3（2026-12-07 小M 报障）：去掉 rows 门槛——宿主一次只加载最近 100/336 个 session（hasMore），
+       切换到窗口外 session 时 key 不在 rows → 预绑定被跳过 → 粘滞永久保留旧会话（蒙版显示旧数据）。
+       结构化 key 是宿主权威事实：row 在 → 正常显示；row 不在 → stickyUsable=false → s=null（空闲态），
+       绝不回显错误旧会话；rows 补齐后下一 tick 自动跟随。 */
     const rows = host.sessions.rows ?? [];
     panes.forEach((el) => {
         const key = paneSessionKeyOf(el);
-        if (key && rows.some((r) => r.key === key)) {
+        if (key) {
             paneBindings.set(el, { boundKey: key, streak: 2, pendingKey: null });
         }
     });
@@ -1121,13 +1125,15 @@ export function assignSessions(host, panes) {
     panes.forEach((el, i) => paneBindings.set(el, idx.get(i) ?? { boundKey: null, streak: 0, pendingKey: null }));
     return out;
 }
-/** 读路径（调衡/聚焦/激活等单格消费）：宿主结构化 key 精确匹配优先，严格标题匹配次之，无命中回粘滞绑定（中间态保持既有判定）。 */
-function resolvePaneSession(host, el) {
+/** 读路径（调衡/聚焦/激活等单格消费）：宿主结构化 key 精确匹配优先，严格标题匹配次之，无命中回粘滞绑定（中间态保持既有判定）。
+ *  BUG3（2026-12-07）：结构化 key 存在但 row 未加载（宿主 rows 窗口外）→ 直接 null，不回退粘滞旧 key/标题匹配。 */
+export function resolvePaneSession(host, el) {
     const key = paneSessionKeyOf(el);
     if (key) {
         const exact = (host.sessions.rows ?? []).find((r) => r.key === key);
         if (exact)
             return exact;
+        return null;
     }
     const strict = matchSessionByTitle(host, paneSessionTitle(el));
     if (strict)

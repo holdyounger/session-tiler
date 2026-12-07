@@ -302,8 +302,8 @@ const sessions = [
   mk("网段策略改造", { lastMin: 90 }),
   mk("CVE 检测脚本", { lastMin: 200 }),
   mk("VM 现场批量验证", { lastMin: 600 }),
-  mk("内存崩溃栈分析", { key: "fork-0a", lastMin: 400 }),   // fork 副本：同标题 → 同字形「内」
-  mk("内存崩溃栈分析", { key: "fork-1b", lastMin: 1500 }),  // fork 副本：sessionKey 不同 → 颜色必不同
+  mk("内存崩溃栈分析", { key: "fork-0a", lastMin: 30, pinned: true }),   // fork 副本：同标题 → 同字形「内」
+  mk("内存崩溃栈分析", { key: "fork-1b", lastMin: 25, pinned: true }),  // fork 副本：sessionKey 不同 → 颜色必不同
 ];
 let focusId = sessions[0].id;
 let auto = true;
@@ -846,12 +846,12 @@ window.addEventListener("resize", () => {
 });
 
 /* ================= 初始状态：3 列（3+2+3）模拟已拆分的宿主工作区 ================= */
-newCol([sessions[0].id, sessions[1].id, sessions[2].id]);
-newCol([sessions[3].id, sessions[4].id]);
-newCol([sessions[5].id, sessions[6].id, sessions[7].id]);
+newCol([sessions[6].id, sessions[7].id, sessions[0].id]);   // 列1：同名 fork 三连堆叠（fork-0a / fork-1b / 原版聚焦）——同字形不同色直观对比
+newCol([sessions[1].id, sessions[2].id, sessions[3].id]);
+newCol([sessions[4].id, sessions[5].id]);
 sessions[0].msgs.push(["user", "帮我分析这批 dmp 的崩溃栈"]);
 sessions[0].running = true; sessions[0].lastMin = 0;
-log("初始：3 列（3+2+3）· 「内存崩溃栈分析」聚焦 · 一个后台任务在跑");
+log("初始：3 列（3+3+2）· 同名 fork 三连同列堆叠（同字形不同色）· 原版聚焦在跑");
 relayout("init");
 
 /* ---- 窗格快捷键（REQ-20261207-spatial-hotkey 同源语义）：Ctrl+Alt+1..9 空间坐标固定绑定 ----

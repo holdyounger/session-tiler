@@ -67,14 +67,14 @@ describe("REQ-20261207 集成 · 快捷键切换后目标面板调衡跟随", ()
       </div>`;
   });
 
-  it("i1: 初始态（甲=聚焦）甲面板 grow 最大且 minh=200px", () => {
+  it("i1: 初始态（甲=聚焦）甲面板 grow 最大且 minh=300px（v2 档）", () => {
     balanceTick(makeHost("k1", rowsOf("k1")));
     expect(growOf(document, "甲会话")).toBeGreaterThan(growOf(document, "乙会话"));
-    expect(minhOf(document, "甲会话")).toBe("200px");
-    expect(minhOf(document, "乙会话")).toBe("52px"); // 闲置压条
+    expect(minhOf(document, "甲会话")).toBe("300px");
+    expect(minhOf(document, "乙会话")).toBe("96px"); // 闲置保底档（v2）
   });
 
-  it("i2: 快捷键切到丙后，下一轮 tick 丙面板变大（grow 反超）且 minh=200px，甲退居压条", () => {
+  it("i2: 快捷键切到丙后，下一轮 tick 丙面板变大（grow 反超）且 minh=300px（v2），甲退居保底档", () => {
     balanceTick(makeHost("k1", rowsOf("k1"))); // 初始态
     const g1Before = growOf(document, "甲会话");
     // —— 快捷键切换发生：openMain → selectedKey 变为 k3，宿主 --active 类转移到丙 ——
@@ -82,8 +82,8 @@ describe("REQ-20261207 集成 · 快捷键切换后目标面板调衡跟随", ()
     const g3After = growOf(document, "丙会话");
     const g1After = growOf(document, "甲会话");
     expect(g3After).toBeGreaterThan(g1After); // 目标面板吃大头
-    expect(minhOf(document, "丙会话")).toBe("200px"); // 聚焦档
-    expect(minhOf(document, "甲会话")).toBe("52px"); // 失焦降档（原 200px）
+    expect(minhOf(document, "丙会话")).toBe("300px"); // 聚焦档（v2）
+    expect(minhOf(document, "甲会话")).toBe("96px"); // 失焦降档（v2 闲置保底档）
     expect(g3After).toBeGreaterThan(g1Before); // 目标面板比切换前的甲还大
   });
 
@@ -91,9 +91,9 @@ describe("REQ-20261207 集成 · 快捷键切换后目标面板调衡跟随", ()
     balanceTick(switchTo("丙会话"));
     balanceTick(switchTo("乙会话"));
     balanceTick(switchTo("乙会话")); // 稳态再跑一轮（幂等）
-    expect(minhOf(document, "乙会话")).toBe("200px");
-    expect(minhOf(document, "丙会话")).toBe("88px"); // 失焦但 running：working 档
-    expect(minhOf(document, "甲会话")).toBe("52px");
+    expect(minhOf(document, "乙会话")).toBe("300px");
+    expect(minhOf(document, "丙会话")).toBe("132px"); // 失焦但 running：有状态数据档（v2，waitsub 同档）
+    expect(minhOf(document, "甲会话")).toBe("96px");
   });
 
   it("i4: 调衡开关类挂载：balanceTick 后容器有 .st-balance-on（css 规则生效前提）", () => {

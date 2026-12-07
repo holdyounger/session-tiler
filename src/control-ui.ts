@@ -1020,6 +1020,9 @@ const LAYOUT_ANIM_CSS = [
   ".st-pane{transition:flex-grow 320ms cubic-bezier(.22,.8,.3,1)}",
   ".chat-split-view__column{transition:width 320ms cubic-bezier(.22,.8,.3,1)}",
   ".st-split-dragging .chat-split-view__column,.st-split-dragging .chat-split-view__cell,.st-split-dragging .st-pane{transition:none}",
+  /* 后台 tab 渲染冻结（rAF 停）→ 过渡无法展示且切回前台积压跳变：hidden 时全局禁用过渡立即落位 */
+  ".st-page-hidden .chat-split-view__cell,.st-page-hidden .st-pane,.st-page-hidden .chat-split-view__column{transition:none !important}",
+  ".st-page-hidden .chat-split-view__cell.st-just-moved,.st-page-hidden .st-pane.st-just-moved{animation:none !important}",
   ".chat-split-view__cell.st-just-moved,.st-pane.st-just-moved{outline:1px solid transparent;outline-offset:-1px}",
   ".chat-split-view__cell.st-just-moved,.st-pane.st-just-moved{animation:st-breathe-ring 260ms cubic-bezier(.22,.8,.3,1)}",
   "@keyframes st-breathe-ring{from{outline-color:rgba(79,140,255,.45)}to{outline-color:transparent}}",
@@ -1511,7 +1514,16 @@ function startLayoutAnimCss(): (() => void) | null {
   styleEl.id = "st-layout-anim-css";
   styleEl.textContent = LAYOUT_ANIM_CSS;
   document.head.append(styleEl);
-  return () => styleEl.remove();
+  /* 可见性感知：后台 tab 渲染冻结（rAF 停），过渡无法展示且切回前台积压跳变——hidden 时全局禁用，立即落位 */
+  const root = document.documentElement;
+  const sync = () => root.classList.toggle("st-page-hidden", document.hidden);
+  document.addEventListener("visibilitychange", sync);
+  sync();
+  return () => {
+    styleEl.remove();
+    document.removeEventListener("visibilitychange", sync);
+    root.classList.remove("st-page-hidden");
+  };
 }
 
 /* ---- 格级调衡独立层（REQ-20261207 修复：原寄生在 maskTick 末尾，蒙版关闭时 if(!layer) return 导致调衡整条死链）---- */

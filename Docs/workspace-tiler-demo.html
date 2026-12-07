@@ -225,6 +225,15 @@
   .pane.tier0 .st-ico-num { height: 14px; min-width: 14px; font-size: 9px; padding: 0 2px; }
   .pane.tier2 .st-ico-glyph { height: 18px; min-width: 18px; font-size: 11px; }
   .pane.tier2 .st-ico-num { height: 18px; min-width: 18px; font-size: 11px; }
+  .st-hud-num {                                        /* session 列表数字徽章：窗格↔列表双向对应 */
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 14px; height: 14px; padding: 0 2px; border-radius: 4px;
+    box-sizing: border-box; flex: none;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 9px; font-weight: 600;
+    background: hsl(var(--st-ico-h, 215) 52% 24%);
+    color: hsl(var(--st-ico-h, 215) 78% 80%);
+  }
   /* tier0 特例（§5.7 算账：8pad+6dot+4gap+14ico=32 ≤ 40px 地板内容盒，名称归零、icon 完整） */
   .pane.tier0 .pm-row { gap: 4px; }
   .pane.tier0 .pm-row > .dot { width: 6px; height: 6px; }
@@ -793,7 +802,11 @@ function renderHud(areaMap) {
   ranked().forEach((s) => {
     const li = document.createElement("li");
     li.className = (s.running ? "working " : "") + (s.id === focusId ? "focused" : "");
-    li.innerHTML = `<span class="dot"></span><span class="nm"></span><span class="sh"></span>`;
+    li.innerHTML = `<span class="dot"></span><span class="st-hud-num"></span><span class="nm"></span><span class="sh"></span>`;
+    const ident = identOf(s);
+    const chip = li.querySelector(".st-hud-num");
+    chip.textContent = String(s.seq || ident.seq || "?"); // 唯一序号（与窗格数字徽章同源）
+    chip.style.setProperty("--st-ico-h", String(ident.hue));  // 同 session 恒色（与窗格徽章成对）
     li.querySelector(".nm").textContent = s.name;
     li.querySelector(".sh").textContent = Math.round((areaMap.get(s.id) ?? 0) * 100) + "%";
     li.onclick = () => setFocus(s.id);

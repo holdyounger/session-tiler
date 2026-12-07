@@ -175,33 +175,36 @@ describe("maskStateOf · waitsub 状态（err > work > waitsub > reply > waityou
     expect(st.durMin).toBeLessThanOrEqual(30);
   });
 
-  it("m9(红灯): waityou 标题带 Agent 名，不写死「AI」", () => {
+  it("m9(红灯·小M 13:08): waityou 标题去掉 Agent 名前缀，直接短语化且不含「AI」", () => {
     const st = maskStateOf(
       parentSession({ lastAssistantMessage: { text: "已分派子任务", timestamp: Date.now() } }),
       W,
       A,
       0,
-      "爪爪",
     );
     expect(st.key).toBe("waityou");
-    expect(st.ntitle).toBe("爪爪 等你下一步指示");
     expect(st.ntitle).not.toContain("AI");
+    expect(st.ntitle.length).toBeGreaterThan(0);
+    expect(st.ntitle).not.toContain("Agent");
   });
 
-  it("m10: reply 标题带 Agent 名", () => {
-    const st = maskStateOf(parentSession({ unread: true }), W, A, 0, "小助手");
-    expect(st.key).toBe("reply");
-    expect(st.ntitle).toBe("小助手 已回复你的问题");
-  });
-
-  it("m11: 缺省 Agent 名兜底为「Agent」", () => {
+  it("m10: reply 标题同样短语化，不含「AI」/「Agent」", () => {
     const st = maskStateOf(parentSession({ unread: true }), W, A, 0);
-    expect(st.ntitle).toBe("Agent 已回复你的问题");
+    expect(st.key).toBe("reply");
+    expect(st.ntitle).not.toContain("AI");
+    expect(st.ntitle).not.toContain("Agent");
   });
 
-  it("m12: waitsub 标题带 Agent 名与子任务措辞", () => {
-    const st = maskStateOf(parentSession(), W, A, 2, "爪爪");
+  it("m11: 同一会话标题稳定（哈希取词不随 tick 闪变）", () => {
+    const s1 = maskStateOf(parentSession(), W, A, 0);
+    const s2 = maskStateOf(parentSession(), W, A, 0);
+    expect(s1.ntitle).toBe(s2.ntitle);
+  });
+
+  it("m12: waitsub 标题短语化（无前缀）+ 计数仍在正文", () => {
+    const st = maskStateOf(parentSession(), W, A, 2);
     expect(st.key).toBe("waitsub");
-    expect(st.ntitle).toBe("爪爪 的子任务执行中");
+    expect(st.ntitle).toBe("子任务执行中");
+    expect(st.body).toContain("2 个子任务执行中");
   });
 });

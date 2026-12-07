@@ -198,27 +198,34 @@
      「demo 无同名冲突」假设与现状不符），同名会撞 [data-state] 底色/字色覆盖，故不换名直接接入。
      tier 尺寸纯 CSS 跟随 .pane.tier0/1/2（relayout 既有 class，零新增 JS）；icon 本体永不动画。 */
   .st-pm-ico {
-    --st-ico-h: 215;                                   /* JS 按哈希写入，仅此一个变量 */
-    --st-ico-bg-s: 52%; --st-ico-bg-l: 24%;            /* dark 底 */
-    --st-ico-fg-s: 78%; --st-ico-fg-l: 80%;            /* dark 字 */
+    --st-ico-h: 215;                                   /* JS 按 sessionKey 哈希写入 */
     flex: none;
-    min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px;
-    box-sizing: border-box;
-    display: inline-flex; align-items: center; justify-content: center;
+    display: inline-flex; align-items: center; gap: 4px;
     line-height: 1;
-    gap: 2px;
     user-select: none;
-    background: hsl(var(--st-ico-h) var(--st-ico-bg-s) var(--st-ico-bg-l));
-    color: hsl(var(--st-ico-h) var(--st-ico-fg-s) var(--st-ico-fg-l));
   }
-  .st-pm-ico .num { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; font-weight: 600; }
-  .st-pm-ico .cat { font-size: 8px; font-weight: 500; opacity: .6; }
-  .pane.tier0 .st-pm-ico { height: 14px; min-width: 14px; }
-  .pane.tier0 .st-pm-ico .num { font-size: 9px; }
-  .pane.tier0 .st-pm-ico .cat { display: none; }   /* 极窄档：类别退场，数字即身份 */
-  .pane.tier2 .st-pm-ico { height: 18px; }
-  .pane.tier2 .st-pm-ico .num { font-size: 11px; }
-  .pane.tier2 .st-pm-ico .cat { font-size: 9px; }
+  .st-ico-glyph {                                      /* 彩色字形药丸：类别 + 色彩记忆 */
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+    box-sizing: border-box;
+    font-size: 10px; font-weight: 600; letter-spacing: -0.02em;
+    background: hsl(var(--st-ico-h) 52% 24%);
+    color: hsl(var(--st-ico-h) 78% 80%);
+  }
+  .st-ico-num {                                        /* 中性数字方块：个体身份 + 热键位 */
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px;
+    box-sizing: border-box;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 10px; font-weight: 600;
+    background: color-mix(in srgb, var(--chat-text, #e4e6ea) 10%, transparent);
+    color: color-mix(in srgb, var(--chat-text, #e4e6ea) 82%, transparent);
+    border: 1px solid color-mix(in srgb, var(--chat-text, #e4e6ea) 14%, transparent);
+  }
+  .pane.tier0 .st-ico-glyph { height: 14px; min-width: 14px; font-size: 8px; padding: 0 3px; }
+  .pane.tier0 .st-ico-num { height: 14px; min-width: 14px; font-size: 9px; padding: 0 2px; }
+  .pane.tier2 .st-ico-glyph { height: 18px; min-width: 18px; font-size: 11px; }
+  .pane.tier2 .st-ico-num { height: 18px; min-width: 18px; font-size: 11px; }
   /* tier0 特例（§5.7 算账：8pad+6dot+4gap+14ico=32 ≤ 40px 地板内容盒，名称归零、icon 完整） */
   .pane.tier0 .pm-row { gap: 4px; }
   .pane.tier0 .pm-row > .dot { width: 6px; height: 6px; }
@@ -717,8 +724,8 @@ function renderIcon(p, s) {
   if (p.lastIconSig === sig) return;            // 签名幂等：同名重建/重渲染零 DOM 写入
   p.lastIconSig = sig;
   p.icoEl.style.setProperty("--st-ico-h", String(hue));
-  p.icoEl.innerHTML = (cat ? '<span class="cat">' + cat + '</span>' : "") +
-                      '<span class="num">' + (seq || "?") + '</span>';
+  p.icoEl.innerHTML = (cat ? '<span class="st-ico-glyph">' + cat + '</span>' : "") +
+                      '<span class="st-ico-num">' + (seq || "?") + '</span>';
   if (s.name) p.icoEl.title = "#" + (s.seq || "") + " " + s.name;
 }
 

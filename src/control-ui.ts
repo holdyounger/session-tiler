@@ -621,6 +621,7 @@ function mountSessionWall(
         if (p.lastGrow !== grow) {
           p.pane.style.flexGrow = String(grow);
           p.lastGrow = grow;
+          markJustMoved(p.pane);
         }
         const slim = share < 0.13;
         p.pane.classList.toggle("slim", slim);
@@ -986,6 +987,28 @@ function mountWorkspaceManaged(
 type MaskPrefs = { enabled: boolean };
 const MASK_KEY = "session-tiler.mask.v1";
 
+/* ============ 布局动画（REQ-20261207，小M 拍板：柔和 320ms + 变化微呼吸）============
+   unslop §9 采纳：一条 easing 曲线（与蒙版同款）；prefers-reduced-motion 禁用；
+   拖拽宽限（.st-split-dragging 规则预置，接线待 DEF-14 增强项）；呼吸 = 变化窗格 outline 微亮反馈 */
+const LAYOUT_ANIM_CSS = [
+  ".st-balance-on .chat-split-view__cell{transition:flex-grow 320ms cubic-bezier(.22,.8,.3,1)}",
+  ".st-pane{transition:flex-grow 320ms cubic-bezier(.22,.8,.3,1)}",
+  ".chat-split-view__column{transition:width 320ms cubic-bezier(.22,.8,.3,1)}",
+  ".st-split-dragging .chat-split-view__column,.st-split-dragging .chat-split-view__cell,.st-split-dragging .st-pane{transition:none}",
+  ".chat-split-view__cell.st-just-moved,.st-pane.st-just-moved{outline:1px solid transparent;outline-offset:-1px}",
+  ".chat-split-view__cell.st-just-moved,.st-pane.st-just-moved{animation:st-breathe-ring 260ms cubic-bezier(.22,.8,.3,1)}",
+  "@keyframes st-breathe-ring{from{outline-color:rgba(79,140,255,.45)}to{outline-color:transparent}}",
+  "@media (prefers-reduced-motion: reduce){.st-balance-on .chat-split-view__cell,.st-pane,.chat-split-view__column{transition:none !important}.chat-split-view__cell.st-just-moved,.st-pane.st-just-moved{animation:none !important}}",
+].join("\n");
+
+/** 布局变化呼吸反馈：变化的窗格 outline 微亮→消退（变化微呼吸，柔和档位伴生效果） */
+function markJustMoved(el: HTMLElement): void {
+  el.classList.remove("st-just-moved");
+  void el.offsetWidth;
+  el.classList.add("st-just-moved");
+  window.setTimeout(() => el.classList.remove("st-just-moved"), 300);
+}
+
 const MASK_CSS = [
   "#st-mask-layer{position:fixed;inset:0;pointer-events:none;z-index:30}",
   /* 方案 B「状态热力板」：实心热力底色随状态切换（无毛玻璃），中央大号状态+份额，底部单行消息 */
@@ -1331,6 +1354,12 @@ function balanceTick(host: ControlUiHost): void {
       // CSS 变量注入（BUG2 根治）：宿主 SolidJS 重渲染只重写自己的内联 style，自定义属性不被管理——切换后调衡不再被打回
       cell.style.setProperty("--st-grow", String(Math.max(1, Math.round(shares[j] * 1000))));
       cell.style.setProperty("--st-minh", focused ? "200px" : working || s?.unread === true ? "88px" : "52px");
+      /* 变化微呼吸：--st-grow 变化的窗格 outline 微亮（柔和档位伴生效果） */
+      const growNext = String(Math.max(1, Math.round(shares[j] * 1000)));
+      if (cell.dataset.stGrowLast !== growNext) {
+        cell.dataset.stGrowLast = growNext;
+        markJustMoved(cell);
+      }
     });
   }
 }
@@ -1368,6 +1397,15 @@ function startHotkeyLayer(host: ControlUiHost): () => void {
   };
   document.addEventListener("keydown", onKeyDown, { capture: true });
   return () => document.removeEventListener("keydown", onKeyDown, { capture: true });
+}
+
+function startLayoutAnimCss(): (() => void) | null {
+  if (document.getElementById("st-layout-anim-css")) return null;
+  const styleEl = document.createElement("style");
+  styleEl.id = "st-layout-anim-css";
+  styleEl.textContent = LAYOUT_ANIM_CSS;
+  document.head.append(styleEl);
+  return () => styleEl.remove();
 }
 
 function startMaskLayer(host: ControlUiHost): () => void {
@@ -1506,6 +1544,9 @@ export default defineControlUiPlugin({
 
     // 非活动窗格蒙版 + 格级调衡（布局无关叠加层）
     const disposeMask = safeRegister("mask-layer", () => startMaskLayer(host)) ?? (() => {});
+
+    // 布局动画（REQ-20261207）：柔和 320ms flex-grow 过渡 + 变化微呼吸（outline 反馈）
+    safeRegister("layout-anim", () => startLayoutAnimCss()) ?? (() => {});
 
     // 窗格快捷键（Ctrl+Alt+1..9 队列排名聚焦，REQ-20261206）
     const disposeHotkey = safeRegister("hotkey-layer", () => startHotkeyLayer(host)) ?? (() => {});

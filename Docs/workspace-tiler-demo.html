@@ -690,6 +690,18 @@ function glyphOf(src) {
   if (ST_HAN.test(m[0])) return m[0];                              // 表意/音节文字：单字
   return (m.length >= 2 && !ST_HAN.test(m[1])) ? (m[0] + m[1]).toUpperCase() : m[0].toUpperCase();
 }
+function remapHue(h) {
+  // 避让语义色带（PM 搁置的禁带项 v1 启用）：红 0±20 / 琥珀 40±20 / 绿 120±20 → 推到最近带外
+  const bands = [[0, 20], [40, 20], [120, 20]];
+  for (const [c, half] of bands) {
+    let d = Math.abs(h - c); d = Math.min(d, 360 - d);
+    if (d < half) {
+      const cw = (h < c || h - c > 180) ? c - half : c + half;   // 推向较近的带外边界
+      h = ((cw % 360) + 360) % 360;
+    }
+  }
+  return h;
+}
 function identOf(s) {
   const title = (s.name || "").trim();          // demo 字段：s.name（真插件：session.title）
   const glyphSrc = title || (s.agentId || "").trim();            // 字形源：标题（语义识别）
@@ -697,7 +709,8 @@ function identOf(s) {
   const seq = s.seq ? String(s.seq) : "";                        // 唯一序号：个体身份 + 对应 Ctrl+Alt+N 热键位
   const cat = glyphSrc ? glyphOf(glyphSrc) : "";                 // 类别字形：标题首字/首二字（同类任务语义）
   const glyph = (cat + seq) || "S";                              // 组合徽章：类别+个体（内7 / CI2），fork 即 内7/内8
-  return { hue: hueSrc ? fnv1a(hueSrc) % 360 : 215, glyph };
+  const hue = hueSrc ? remapHue(fnv1a(hueSrc) % 360) : 215;      // 身份色避让语义色带（红=err/琥珀=reply/绿=work 专属）
+  return { hue, glyph };
 }
 function renderIcon(p, s) {
   const { hue, glyph } = identOf(s);

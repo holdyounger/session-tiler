@@ -205,20 +205,20 @@
     min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px;
     box-sizing: border-box;
     display: inline-flex; align-items: center; justify-content: center;
-    font-size: 10px; font-weight: 600; line-height: 1;
-    letter-spacing: -0.02em;
+    line-height: 1;
+    gap: 2px;
     user-select: none;
     background: hsl(var(--st-ico-h) var(--st-ico-bg-s) var(--st-ico-bg-l));
     color: hsl(var(--st-ico-h) var(--st-ico-fg-s) var(--st-ico-fg-l));
   }
-  .st-pm-ico[data-len="2"] { font-size: 8px; }
-  .st-pm-ico[data-len="3"] { font-size: 6.5px; letter-spacing: -0.06em; }
-  .pane.tier0 .st-pm-ico { height: 14px; min-width: 14px; font-size: 9px; }
-  .pane.tier0 .st-pm-ico[data-len="2"] { font-size: 7.5px; }
-  .pane.tier0 .st-pm-ico[data-len="3"] { font-size: 6px; }
-  .pane.tier2 .st-pm-ico { height: 18px; min-width: 18px; border-radius: 9px; font-size: 11px; }
-  .pane.tier2 .st-pm-ico[data-len="2"] { font-size: 8.5px; }
-  .pane.tier2 .st-pm-ico[data-len="3"] { font-size: 7.5px; }
+  .st-pm-ico .num { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; font-weight: 600; }
+  .st-pm-ico .cat { font-size: 8px; font-weight: 500; opacity: .6; }
+  .pane.tier0 .st-pm-ico { height: 14px; min-width: 14px; }
+  .pane.tier0 .st-pm-ico .num { font-size: 9px; }
+  .pane.tier0 .st-pm-ico .cat { display: none; }   /* 极窄档：类别退场，数字即身份 */
+  .pane.tier2 .st-pm-ico { height: 18px; }
+  .pane.tier2 .st-pm-ico .num { font-size: 11px; }
+  .pane.tier2 .st-pm-ico .cat { font-size: 9px; }
   /* tier0 特例（§5.7 算账：8pad+6dot+4gap+14ico=32 ≤ 40px 地板内容盒，名称归零、icon 完整） */
   .pane.tier0 .pm-row { gap: 4px; }
   .pane.tier0 .pm-row > .dot { width: 6px; height: 6px; }
@@ -706,20 +706,19 @@ function identOf(s) {
   const title = (s.name || "").trim();          // demo 字段：s.name（真插件：session.title）
   const glyphSrc = title || (s.agentId || "").trim();            // 字形源：标题（语义识别）
   const hueSrc = (s.key || title || (s.agentId || "")).trim();   // hue 源：sessionKey 优先——同 session 恒色（色彩记忆）
-  const seq = s.seq ? String(s.seq) : "";                        // 唯一序号：个体身份 + 对应 Ctrl+Alt+N 热键位
-  const cat = glyphSrc ? glyphOf(glyphSrc) : "";                 // 类别字形：标题首字/首二字（同类任务语义）
-  const glyph = (cat + seq) || "S";                              // 组合徽章：类别+个体（内7 / CI2），fork 即 内7/内8
+  const seq = s.seq ? String(s.seq) : "";                        // 唯一序号：个体身份 + 对应 Ctrl+Alt+N 热键位（主体）
+  const cat = glyphSrc ? glyphOf(glyphSrc) : "";                 // 类别字形：标题首字/首二字（眉标，层级退后）
   const hue = hueSrc ? remapHue(fnv1a(hueSrc) % 360) : 215;      // 身份色避让语义色带（红=err/琥珀=reply/绿=work 专属）
-  return { hue, glyph };
+  return { hue, cat, seq };
 }
 function renderIcon(p, s) {
-  const { hue, glyph } = identOf(s);
-  const sig = hue + ":" + glyph;
+  const { hue, cat, seq } = identOf(s);
+  const sig = hue + ":" + cat + ":" + seq;
   if (p.lastIconSig === sig) return;            // 签名幂等：同名重建/重渲染零 DOM 写入
   p.lastIconSig = sig;
   p.icoEl.style.setProperty("--st-ico-h", String(hue));
-  p.icoEl.textContent = glyph;
-  p.icoEl.dataset.len = glyph.length > 2 ? "3" : glyph.length > 1 ? "2" : "1";
+  p.icoEl.innerHTML = (cat ? '<span class="cat">' + cat + '</span>' : "") +
+                      '<span class="num">' + (seq || "?") + '</span>';
   if (s.name) p.icoEl.title = "#" + (s.seq || "") + " " + s.name;
 }
 

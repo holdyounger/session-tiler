@@ -32,8 +32,8 @@ export const ICON_CSS = [
   ".st-pmask.st-tier0 .st-ico-num{height:14px;min-width:14px;font-size:9px;padding:0 2px}",
   ".st-pmask.st-tier2 .st-ico-glyph{height:18px;min-width:18px;font-size:11px}",
   ".st-pmask.st-tier2 .st-ico-num{height:18px;min-width:18px;font-size:11px}",
-  /* rich/richv 撞位避让：该档蒙版头部右侧已有 hotkey 角标（同源同值）→ 隐藏序号方块避免双徽章；压缩蒙版无角标保留 */
-  ".st-pmask.st-rich .st-ico-num{display:none}",
+  /* 数字方块全档位统一显示（2026-12-07 21:4x 小M 反馈「横屏没有数字 icon」）：原 rich/richv/st-h 隐藏规则撤销——
+     与常规档「方块+角标双显」既有形态对齐；hotkey 角标保留（right-aligned Ctrl+Alt+N 全文） */,
   /* tier0 特例（§5.7 算账）：行 gap 6→4、dot 8→6——40px 地板名称归零、icon 完整不裁切 */
   ".st-pmask.st-tier0 .st-pm-head{gap:4px}",
   ".st-pmask.st-tier0 .st-pm-head > .st-pm-dot{width:6px;height:6px}",

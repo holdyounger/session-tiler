@@ -1196,7 +1196,33 @@ const paneBindings = new WeakMap<HTMLElement, PaneBind>();
  * - 模糊命中需连续 2 tick 一致才换绑/转正；中间态（无候选）保持粘滞 → 不塌缩；
  * - 同 tick 已被精确占用的 session，其余窗格模糊跳过（同名/包含关系不再多格吸附同一行）。
  */
+/** 宿主结构化绑定（REQ-20261207 v2.2）：窗格内 [data-chat-session-key] 携带精确 sessionKey。
+ *  背景：2026.12.x 宿主 DOM 已无 agent-name/crumbs 类，标题提取全空 → 匹配全 null（蒙版退化 idle、快捷键无编号、新绑定无法建立）。 */
+function paneSessionKeyOf(el: HTMLElement): string | null {
+  const holder = el.querySelector<HTMLElement>("[data-chat-session-key]")
+    ?? (el.hasAttribute("data-chat-session-key") ? el : null);
+  return holder?.getAttribute("data-chat-session-key")?.trim() || null;
+}
+
+/** 精确 key 匹配优先（宿主结构化绑定），标题匹配兜底（旧宿主/降级场景）。 */
+function matchPaneSession(host: ControlUiHost, el: HTMLElement): ControlUiSession | null {
+  const key = paneSessionKeyOf(el);
+  if (key) {
+    const exact = (host.sessions.rows ?? []).find((r) => r.key === key);
+    if (exact) return exact;
+  }
+  return matchSessionByTitle(host, paneSessionTitle(el));
+}
+
 export function assignSessions(host: ControlUiHost, panes: HTMLElement[]): PaneAssign[] {
+  /* v2.2：宿主结构化 key 精确预绑定（streak=2 稳固态，绕过标题模糊流程；绑定后模糊流程对已精确格天然跳过） */
+  const rows = host.sessions.rows ?? [];
+  panes.forEach((el) => {
+    const key = paneSessionKeyOf(el);
+    if (key && rows.some((r) => r.key === key)) {
+      paneBindings.set(el, { boundKey: key, streak: 2, pendingKey: null });
+    }
+  });
   const titles = panes.map(paneSessionTitle);
   const idx = new Map<number, PaneBind>();
   panes.forEach((el, i) => {
@@ -1208,8 +1234,13 @@ export function assignSessions(host: ControlUiHost, panes: HTMLElement[]): PaneA
   return out;
 }
 
-/** 读路径（调衡/聚焦/激活等单格消费）：严格匹配优先，无命中回粘滞绑定（中间态保持既有判定）。 */
+/** 读路径（调衡/聚焦/激活等单格消费）：宿主结构化 key 精确匹配优先，严格标题匹配次之，无命中回粘滞绑定（中间态保持既有判定）。 */
 function resolvePaneSession(host: ControlUiHost, el: HTMLElement): ControlUiSession | null {
+  const key = paneSessionKeyOf(el);
+  if (key) {
+    const exact = (host.sessions.rows ?? []).find((r) => r.key === key);
+    if (exact) return exact;
+  }
   const strict = matchSessionByTitle(host, paneSessionTitle(el));
   if (strict) return strict;
   const bk = paneBindings.get(el)?.boundKey;
@@ -1559,7 +1590,7 @@ export function balanceTick(host: ControlUiHost): void {
 /** 空间槽位扫描：全部窗格按几何坐标列优先排序（编号=索引+1）；会话匹配失败的窗格不编号。 */
 function spatialSlots(host: ControlUiHost): HotkeySlot[] {
   const items = [...document.querySelectorAll<HTMLElement>(".chat-split-view__cell")].flatMap((el) => {
-    const s = matchSessionByTitle(host, paneSessionTitle(el));
+    const s = matchPaneSession(host, el); // v2.2：结构化 key 精确匹配优先（宿主 DOM 无标题类，标题匹配仅兑底）
     if (!s) return [];
     const r = el.getBoundingClientRect();
     return [{ key: s.key, el, left: r.left, top: r.top }];

@@ -7,7 +7,7 @@ import {
 } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder, type HotkeyDeps, type HotkeySlot } from "./hotkey.js";
 import { activeDescendants, isBusyRow, type SubBusyRow } from "./session-state.js";
-import { ICON_CSS, MASK_HEAD_HTML, renderIcon } from "./session-icon.js";
+import { ICON_CSS, LIST_BADGE_CSS, MASK_HEAD_HTML, identOf, renderIcon, startListBadgeLayer, type ListBadgeRuntime } from "./session-icon.js";
 import { assignByTitles, matchRowsByTitle, sessionTitle, type PaneAssign, type PaneBind } from "./pane-match.js";
 import "./control-ui.css";
 
@@ -1150,7 +1150,8 @@ const maskRuntime: {
   panes: Map<HTMLElement, MaskedPane>;
   hoverMask: HTMLDivElement | null;
   onMove: ((e: MouseEvent) => void) | null;
-} = { styleEl: null, layer: null, tickTimer: null, panes: new Map(), hoverMask: null, onMove: null };
+  list: ListBadgeRuntime | null;
+} = { styleEl: null, layer: null, tickTimer: null, panes: new Map(), hoverMask: null, onMove: null, list: null };
 
 function clipText(t: string, n: number): string {
   return t.length > n ? t.slice(0, n) + "…" : t;
@@ -1482,6 +1483,13 @@ function maskTick(host: ControlUiHost): void {
       paneBindings.delete(el); // P1：去 tick 清理已断开窗格的粘滞绑定（重连后重新走 provisional→转正）
     }
   }
+  /* session 列表数字徽章（窗格↔列表双向对应）：序号=spatialSlots 同源同值（与 hotkey 角标一致），
+     色相=sessionKey 恒色（与窗格徽章成对）；每 tick 现算推送，装饰器侧签名幂等零多余写入 */
+  if (maskRuntime.list) {
+    const byKey = new Map((host.sessions.rows ?? []).map((r) => [r.key, r] as const));
+    const entries = slots.map((slot, i) => ({ key: slot.key, seq: i + 1, hue: identOf(byKey.get(slot.key) ?? null, "").hue }));
+    maskRuntime.list.update(entries);
+  }
   // balanceTick 已解耦至独立 balance-layer（蒙版关闭时调衡不再死链）
 }
 
@@ -1665,6 +1673,7 @@ function startMaskLayer(host: ControlUiHost): () => void {
   document.body.append(layer);
   maskRuntime.styleEl = styleEl;
   maskRuntime.layer = layer;
+  maskRuntime.list = startListBadgeLayer(document); // session 列表数字徽章（窗格↔列表双向对应）
   const tick = () => {
     try {
       maskTick(host);
@@ -1700,6 +1709,8 @@ function startMaskLayer(host: ControlUiHost): () => void {
     maskRuntime.tickTimer = null;
     for (const [, mp] of maskRuntime.panes) mp.mask.remove();
     maskRuntime.panes.clear();
+    maskRuntime.list?.dispose(); // 列表徽章：断开 observer + 摘除全部徽章 + 移除样式
+    maskRuntime.list = null;
     maskRuntime.layer?.remove();
     maskRuntime.styleEl?.remove();
     maskRuntime.layer = null;

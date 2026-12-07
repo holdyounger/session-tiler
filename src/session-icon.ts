@@ -96,6 +96,82 @@ export function identOf(s: ControlUiSession | null, fallbackTitle: string): { hu
 /** icon 渲染载体：蒙版记录持有元素与独立签名——与 lastBadgeSig/lastMaskSig 同机制（§5.6）。 */
 export type IconSink = { icoEl: HTMLElement; lastIconSig: string };
 
+/* ---- session 列表数字徽章（窗格↔列表双向对应，demo .st-hud-num 逐值一致） ---- */
+
+/** 列表徽章 CSS：与窗格数字方块同色系（同 session 恒色），色相由行根 --st-ico-h 承载。 */
+export const LIST_BADGE_CSS = [
+  ".st-hud-num{display:inline-flex;align-items:center;justify-content:center;min-width:14px;height:14px;padding:0 2px;border-radius:4px;box-sizing:border-box;flex:none;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9px;font-weight:600;background:hsl(var(--st-ico-h,215) 52% 24%);color:hsl(var(--st-ico-h,215) 78% 80%)}",
+].join("\n");
+
+/** 列表徽章运行时：update 推送同源序号/色相（spatialSlots 序号 + sessionKey 恒色），dispose 清理。 */
+export type ListBadgeRuntime = { update(entries: Array<{ key: string; seq: number; hue: number }>): void; dispose(): void };
+
+/** 宿主侧边栏 session 行数字徽章装饰器（参考 startMaskLayer 挂载/清理模式）。
+ *  行↔会话匹配：宿主行根元素 data-session-key 精确匹配（2026.12.3 宿主 bundle 实证：
+ *  .sidebar-recent-session 根携 data-session-key，精确性强于 assignByTitles 标题匹配；
+ *  序号侧仍消费与蒙版/hotkey 同源的 spatialSlots 结果，同源同值不变）。
+ *  MutationObserver 跟随宿主重渲染（分组展开/行重建）；徽章是行子元素，行销毁时随行移除。 */
+export function startListBadgeLayer(doc: Document): ListBadgeRuntime {
+  const ROW_SEL = ".sidebar-recent-session[data-session-key]";
+  const BADGE_CLS = "st-hud-num";
+  const styleEl = doc.createElement("style");
+  styleEl.id = "st-list-badge-css";
+  styleEl.textContent = LIST_BADGE_CSS;
+  doc.head.append(styleEl);
+  let entries: Array<{ key: string; seq: number; hue: number }> = [];
+  let raf = 0;
+  const decorate = (): void => {
+    raf = 0;
+    const byKey = new Map(entries.map((e) => [e.key, e] as const));
+    doc.querySelectorAll<HTMLElement>(ROW_SEL).forEach((row) => {
+      const key = (row.getAttribute("data-session-key") ?? row.getAttribute("data-catalog-session-key") ?? "").trim();
+      if (!key) return;
+      const e = byKey.get(key);
+      let badge = row.querySelector<HTMLElement>(":scope > ." + BADGE_CLS);
+      if (!e) {
+        if (badge) badge.remove(); // 会话无窗格/无序号 → 摘除徽章
+        return;
+      }
+      if (!badge) {
+        badge = doc.createElement("span");
+        badge.className = BADGE_CLS;
+        row.prepend(badge);
+      }
+      const sig = e.seq + ":" + e.hue;
+      if (badge.dataset.stHudSig === sig) return; // 签名幂等：零多余写入
+      badge.dataset.stHudSig = sig;
+      badge.style.setProperty("--st-ico-h", String(e.hue));
+      badge.textContent = String(e.seq);
+    });
+    // 孤儿兑底清理：结构变更窗口期残留的游离徽章
+    doc.querySelectorAll<HTMLElement>("." + BADGE_CLS).forEach((b) => {
+      if (!b.closest(ROW_SEL)) b.remove();
+    });
+  };
+  const schedule = (): void => {
+    if (raf) return;
+    const w = doc.defaultView;
+    raf = w && w.requestAnimationFrame ? w.requestAnimationFrame(() => decorate()) : (w as unknown as { setTimeout: (f: () => void, t: number) => number }).setTimeout(decorate, 80);
+  };
+  const scope = doc.querySelector(".sidebar-recent-sessions") ?? doc.body;
+  const obs = new MutationObserver(schedule);
+  obs.observe(scope, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-session-key", "data-catalog-session-key"] });
+  schedule(); // 首轮装饰（存量行）
+  return {
+    update(next) {
+      entries = next;
+      schedule(); // 序号/布局变化不经侧栏 DOM，需主动推送重装饰
+    },
+    dispose() {
+      if (raf && doc.defaultView?.cancelAnimationFrame) doc.defaultView.cancelAnimationFrame(raf);
+      raf = 0;
+      obs.disconnect();
+      doc.querySelectorAll<HTMLElement>("." + BADGE_CLS).forEach((b) => b.remove());
+      styleEl.remove();
+    },
+  };
+}
+
 /** 渲染：双元素（字形药丸=类别 + 序号方块=个体身份/热键位）；独立签名 hue:glyph:seq 幂等，
  *  签名不变零 DOM 写入；tier 尺寸/撞位隐藏由 CSS class 承载，永不在此写（§5.6，demo renderIcon 同构）。 */
 export function renderIcon(sink: IconSink, s: ControlUiSession | null, fallbackTitle: string, seq = ""): void {

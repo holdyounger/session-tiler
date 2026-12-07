@@ -320,16 +320,13 @@ const colRecs = [];   // { name, ids[], el, cellsEl, lastGrow }
 let colSeq = 0;
 const paneMap = new Map();   // sessionId -> { pane, xbtn, msgsEl, lastGrow, lastBadgeSig, slot }
 
-/* ================= 评分（与真插件同式，沿用） ================= */
+/* ================= 评分（F4 激进语义，与 2026-12-07 部署版 cellWeightOf 同源对齐） =================
+   断崖式权重：聚焦 120 / 运行中 100 / 未读 40 / 纯闲置 1（压条）——快捷键切换后聚焦格吃大头 */
 function score(s) {
-  const now = Date.now();
-  let v = 1;
-  if (s.running) v += 100;
-  if (s.id === focusId) v += 80;
-  if (s.pinned) v += 60;
-  if (s.lastTs && now - s.lastTs < 120000) v += 40;
-  v += s.lastMin < 5 ? 20 : s.lastMin < 30 ? 12 : s.lastMin < 120 ? 6 : 0;
-  return v;
+  if (s.id === focusId) return 120;
+  if (s.running) return 100;
+  if (s.unread) return 40;
+  return 1;
 }
 const ranked = () => [...sessions].sort((a, b) => score(b) - score(a));
 const byId = (id) => sessions.find(s => s.id === id);

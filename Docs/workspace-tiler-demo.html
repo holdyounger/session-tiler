@@ -191,6 +191,47 @@
   .badge.err       { background: rgba(239,83,80,.14); color: #ff9e97; }
   .badge.unread    { background: var(--accent-dim); color: #9cc0ff; font-family: var(--mono); font-variant-numeric: tabular-nums; }
   .badge.pin       { background: rgba(228,230,234,.07); }
+
+  /* ---- 身份 icon（方案 A：标题哈希色 + 字形 tile · session-icon-proposal v1.0 §5）----
+     确定性身份：FNV-1a(name)→hue，0 配置 / 无网络 / 无图片；字形 CJK 首字 / 拉丁首二字大写。
+     类名沿用真插件命名 st-pm-ico：demo 既有 .pm-ico 已被蒙版中部「状态图标」占用（PM 文档
+     「demo 无同名冲突」假设与现状不符），同名会撞 [data-state] 底色/字色覆盖，故不换名直接接入。
+     tier 尺寸纯 CSS 跟随 .pane.tier0/1/2（relayout 既有 class，零新增 JS）；icon 本体永不动画。 */
+  .st-pm-ico {
+    --st-ico-h: 215;                                   /* JS 按哈希写入，仅此一个变量 */
+    --st-ico-bg-s: 52%; --st-ico-bg-l: 24%;            /* dark 底 */
+    --st-ico-fg-s: 78%; --st-ico-fg-l: 80%;            /* dark 字 */
+    flex: none;
+    width: 16px; height: 16px; border-radius: 4px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 600; line-height: 1;
+    letter-spacing: -0.02em;
+    user-select: none;
+    background: hsl(var(--st-ico-h) var(--st-ico-bg-s) var(--st-ico-bg-l));
+    color: hsl(var(--st-ico-h) var(--st-ico-fg-s) var(--st-ico-fg-l));
+  }
+  .st-pm-ico[data-len="2"] { font-size: 8px; }
+  .pane.tier0 .st-pm-ico { width: 14px; height: 14px; font-size: 9px; }
+  .pane.tier0 .st-pm-ico[data-len="2"] { font-size: 7.5px; }
+  .pane.tier2 .st-pm-ico { width: 18px; height: 18px; border-radius: 5px; font-size: 11px; }
+  .pane.tier2 .st-pm-ico[data-len="2"] { font-size: 8.5px; }
+  /* tier0 特例（§5.7 算账：8pad+6dot+4gap+14ico=32 ≤ 40px 地板内容盒，名称归零、icon 完整） */
+  .pane.tier0 .pm-row { gap: 4px; }
+  .pane.tier0 .pm-row > .dot { width: 6px; height: 6px; }
+  /* light 主题常量（demo 现为 dark 单套；宿主 data-theme 信号优先，系统偏好兜底——spec §5.3 接线原样，
+     demo 验收用 DevTools Rendering 面板模拟 light。注意：本 demo 页面本身恒 dark，light-OS 下 icon 会
+     按系统偏好走 light 常量，属 spec 预期行为） */
+  [data-theme="light"] .st-pm-ico {
+    --st-ico-bg-s: 62%; --st-ico-bg-l: 90%;
+    --st-ico-fg-s: 68%; --st-ico-fg-l: 34%;
+  }
+  @media (prefers-color-scheme: light) {
+    .st-pm-ico {
+      --st-ico-bg-s: 62%; --st-ico-bg-l: 90%;
+      --st-ico-fg-s: 68%; --st-ico-fg-l: 34%;
+    }
+  }
+
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .pmask { backdrop-filter: none; -webkit-backdrop-filter: none; }
     .pane:not(.focused) { --veil-hi: rgba(27,30,36,.72); --veil-mid: rgba(18,20,24,.88); --veil-lo: rgba(18,20,24,.24); }
@@ -473,7 +514,7 @@ function ensurePane(s, rec) {
     <div class="mfoot"><span class="mf-state"></span><span class="mf-meta"></span></div>
     <div class="pinput"><input placeholder="输入=聚焦"><button>发送</button></div>
     <div class="pmask" aria-hidden="true">
-      <div class="pm-row"><span class="dot"></span><span class="pm-name"></span><span class="pm-badges"></span><span class="badge share"></span></div>
+      <div class="pm-row"><span class="dot"></span><span class="st-pm-ico" aria-hidden="true"></span><span class="pm-name"></span><span class="pm-badges"></span><span class="badge share"></span></div>
       <div class="pm-mid"><span class="pm-share-big"></span><span class="pm-bar"><span class="pm-bar-fill"></span></span></div>
       <div class="pm-right">
         <div class="pm-user"></div>
@@ -511,7 +552,8 @@ function ensurePane(s, rec) {
     pinBtn: pane.querySelector(".pinput button"), lastCompact: null,
     pico: pane.querySelector(".pm-ico"), page: pane.querySelector(".pm-age"), pcount: pane.querySelector(".pm-count"),
     pshareBig: pane.querySelector(".pm-share-big"), pbarFill: pane.querySelector(".pm-bar-fill"), lastHz: null,
-    mfs: pane.querySelector(".mf-state"), mfm: pane.querySelector(".mf-meta") };
+    mfs: pane.querySelector(".mf-state"), mfm: pane.querySelector(".mf-meta"),
+    icoEl: pane.querySelector(".pmask .st-pm-ico"), lastIconSig: null };
   recP.pmname.textContent = s.name; recP.pmname.title = s.name;
   pane.tabIndex = 0;
   pane.addEventListener("keydown", (e) => {
@@ -520,6 +562,7 @@ function ensurePane(s, rec) {
   });
   paneMap.set(s.id, recP);
   rec.cellsEl.append(pane);   // 结构位置：只在此刻定座（追加列尾），之后永不移动
+  renderIcon(recP, s);        // 身份 icon：建格渲染一次 + 签名幂等（spec §5.6）；禁止进 relayout 热路径
   return recP;
 }
 
@@ -619,6 +662,41 @@ function renderMsgs(s) {
     p.msgsEl.append(d);
     p.msgsEl.scrollTop = p.msgsEl.scrollHeight;
   }
+}
+
+/* ================= 身份 icon（方案 A：标题哈希色 + 字形 tile · session-icon-proposal v1.0 §5.3–5.6）=================
+   确定性身份：FNV-1a(name)→hue（同名恒同色同形）；字形 CJK/音节文字首字、拉丁/数字首二字大写。
+   回退链：name → agentId → 默认（hue 215 + "S"）。demo 字段为 s.name（真插件对应 session.title）。
+   渲染仅建格一次 + 签名幂等（同 lastBadgeSig/lastMaskSig 机制），tier 尺寸由 CSS 承载，relayout 零写入。 */
+function fnv1a(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+const ST_HAN = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u;
+function glyphOf(src) {
+  if (!src) return "S";                                            // 全空回退
+  const m = src.match(/[\p{L}\p{N}]/gu);                           // 跳过符号/emoji，从首个字母数字起
+  if (!m) return "S";
+  if (ST_HAN.test(m[0])) return m[0];                              // 表意/音节文字：单字
+  return (m.length >= 2 && !ST_HAN.test(m[1])) ? (m[0] + m[1]).toUpperCase() : m[0].toUpperCase();
+}
+function identOf(s) {
+  const title = (s.name || "").trim();          // demo 字段：s.name（真插件：session.title）
+  const src = title || (s.agentId || "").trim();
+  return { hue: src ? fnv1a(src) % 360 : 215, glyph: glyphOf(src) };
+}
+function renderIcon(p, s) {
+  const { hue, glyph } = identOf(s);
+  const sig = hue + ":" + glyph;
+  if (p.lastIconSig === sig) return;            // 签名幂等：同名重建/重渲染零 DOM 写入
+  p.lastIconSig = sig;
+  p.icoEl.style.setProperty("--st-ico-h", String(hue));
+  p.icoEl.textContent = glyph;
+  p.icoEl.dataset.len = glyph.length > 1 ? "2" : "1";
 }
 
 /* ================= 蒙版：状态互斥判定 + 三档降级渲染 ================= */

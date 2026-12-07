@@ -977,6 +977,34 @@ document.documentElement.dataset.variant = VARIANT;
 renderApplyNote();
 log("初始：3 列（3+2+3）· 「内存崩溃栈分析」聚焦 · work/reply/waityou/err/idle 各态在屏");
 relayout("init");
+
+/* ---- 窗格快捷键（REQ-20261207-spatial-hotkey 同源语义）：Ctrl+Alt+1..9 空间坐标固定绑定 ----
+   列优先排序（左上=1、右下=N，同列容差 32px）；组合键在输入框打字中同样响应；
+   切换后 聚焦样式 + 面积伸展（relayout 320ms 动画）自动跟随 */
+(function () {
+  const TOL = 32;
+  const spatialSlots = () => [...paneMap.entries()]
+    .map(([id, p]) => ({ id, el: p.pane, r: p.pane.getBoundingClientRect() }))
+    .sort((a, b) => (Math.abs(a.r.left - b.r.left) < TOL ? a.r.top - b.r.top : a.r.left - b.r.left));
+  document.addEventListener("keydown", (e) => {
+    if (!e.ctrlKey || !e.altKey || !/^[1-9]$/.test(e.key)) return;
+    const slot = spatialSlots()[parseInt(e.key, 10) - 1];
+    if (!slot || focusId === slot.id) return;
+    focusId = slot.id;
+    applyFocusClasses();
+    scheduleRelayout();
+    try { log(`快捷键 Ctrl+Alt+${e.key} → 聚焦空间槽位 ${e.key}`); } catch {}
+  });
+})();
+
+/* 顶栏快捷键提示 */
+(() => {
+  const h = document.querySelector("header") || document.querySelector("[class*=toolbar]") || document.body;
+  const span = document.createElement("span");
+  span.textContent = "Ctrl+Alt+1..9 切换窗格";
+  span.style.cssText = "font-size:11px;opacity:.55;margin-left:8px;white-space:nowrap";
+  h.appendChild(span);
+})();
 </script>
 </body>
 </html>

@@ -63,11 +63,28 @@ export function glyphOf(src: string): string {
   return m.length >= 2 && !HAN_LIKE.test(m[1]) ? (m[0] + m[1]).toUpperCase() : m[0].toUpperCase();
 }
 
-/** 身份：FNV-1a(title)→hue（同名恒同色同形）；回退链 title → agentId → 默认 hue 215 + "S"（§5.3/§5.5）。 */
+/** hue 禁带避让：语义色带（红 0±20 / 琥珀 40±20 / 绿 120±20）推到最近带外（PM 搁置禁带项 v1 启用，
+ *  红=err/琥珀=reply/绿=work 语义专属；demo workspace-tiler-demo.html remapHue 逐值一致）。 */
+function remapHue(h: number): number {
+  const bands: Array<[number, number]> = [[0, 20], [40, 20], [120, 20]];
+  for (const [c, half] of bands) {
+    let d = Math.abs(h - c);
+    d = Math.min(d, 360 - d);
+    if (d < half) {
+      const cw = h < c || h - c > 180 ? c - half : c + half;
+      h = ((cw % 360) + 360) % 360;
+    }
+  }
+  return h;
+}
+
+/** 身份：字形=标题（语义识别）标题→agentId；hue=sessionKey 优先（同 session 恒色）key→标题→agentId，
+ *  经 remapHue 避让语义色带；全空回退默认 hue 215 + "S"（§5.3/§5.5，demo identOf 同构）。 */
 export function identOf(s: ControlUiSession | null, fallbackTitle: string): { hue: number; glyph: string } {
   const title = s ? identityTitle(s) : fallbackTitle.trim();
-  const src = title || (s?.agentId ?? "").trim();
-  return { hue: src ? fnv1a(src) % 360 : 215, glyph: glyphOf(src) };
+  const glyphSrc = title || (s?.agentId ?? "").trim();
+  const hueSrc = (s?.key || title || (s?.agentId ?? "")).trim();
+  return { hue: hueSrc ? remapHue(fnv1a(hueSrc) % 360) : 215, glyph: glyphOf(glyphSrc) };
 }
 
 /** icon 渲染载体：蒙版记录持有元素与独立签名——与 lastBadgeSig/lastMaskSig 同机制（§5.6）。 */

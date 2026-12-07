@@ -119,6 +119,7 @@
     background: linear-gradient(180deg, var(--veil-hi) 0%, var(--veil-mid) 16%, var(--veil-mid) 60%, var(--veil-lo) 88%, var(--veil-lo) 100%);
     transition: opacity var(--t-fade) var(--ease) 0ms, visibility 0s var(--t-fade); }
   .pmask::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--state-strip); }
+  .pmask::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: hsl(var(--st-ico-h, 215) 35% 55%); opacity: .75; }
   /* 切档（tier0/1/2）时新显现的行淡入一次：时长与揭霜/落霜一致（--t-fade），节奏统一 */
   .pm-row, .pm-user, .pm-preview, .pm-stats, .pm-meta, .pm-dot, .pm-mid { animation: pmIn var(--t-fade) var(--ease); }
   @keyframes pmIn { from { opacity: 0; } }
@@ -202,14 +203,15 @@
     --st-ico-bg-s: 52%; --st-ico-bg-l: 24%;            /* dark 底 */
     --st-ico-fg-s: 78%; --st-ico-fg-l: 80%;            /* dark 字 */
     flex: none;
-    min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px;
+    min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px;
     box-sizing: border-box;
     display: inline-flex; align-items: center; justify-content: center;
-    font-size: 10px; font-weight: 600; line-height: 1;
-    letter-spacing: -0.02em;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 10px; font-weight: 500; line-height: 1;
     user-select: none;
-    background: hsl(var(--st-ico-h) var(--st-ico-bg-s) var(--st-ico-bg-l));
-    color: hsl(var(--st-ico-h) var(--st-ico-fg-s) var(--st-ico-fg-l));
+    background: color-mix(in srgb, var(--chat-text, #e4e6ea) 10%, transparent);
+    color: color-mix(in srgb, var(--chat-text, #e4e6ea) 82%, transparent);
+    border: 1px solid color-mix(in srgb, var(--chat-text, #e4e6ea) 14%, transparent);
   }
   .st-pm-ico[data-len="2"] { font-size: 8px; }
   .st-pm-ico[data-len="3"] { font-size: 6.5px; letter-spacing: -0.06em; }
@@ -225,10 +227,6 @@
   /* light 主题常量（demo 现为 dark 单套；宿主 data-theme 信号优先，系统偏好兜底——spec §5.3 接线原样，
      demo 验收用 DevTools Rendering 面板模拟 light。注意：本 demo 页面本身恒 dark，light-OS 下 icon 会
      按系统偏好走 light 常量，属 spec 预期行为） */
-  [data-theme="light"] .st-pm-ico {
-    --st-ico-bg-s: 62%; --st-ico-bg-l: 90%;
-    --st-ico-fg-s: 68%; --st-ico-fg-l: 34%;
-  }
   @media (prefers-color-scheme: light) {
     .st-pm-ico {
       --st-ico-bg-s: 62%; --st-ico-bg-l: 90%;
@@ -691,13 +689,9 @@ function glyphOf(src) {
   return (m.length >= 2 && !ST_HAN.test(m[1])) ? (m[0] + m[1]).toUpperCase() : m[0].toUpperCase();
 }
 function identOf(s) {
-  const title = (s.name || "").trim();          // demo 字段：s.name（真插件：session.title）
-  const glyphSrc = title || (s.agentId || "").trim();            // 字形源：标题（语义识别）
-  const hueSrc = (s.key || title || (s.agentId || "")).trim();   // hue 源：sessionKey 优先——同 session 恒色（色彩记忆）
-  const seq = s.seq ? String(s.seq) : "";                        // 唯一序号：个体身份 + 对应 Ctrl+Alt+N 热键位
-  const cat = glyphSrc ? glyphOf(glyphSrc) : "";                 // 类别字形：标题首字/首二字（同类任务语义）
-  const glyph = (cat + seq) || "S";                              // 组合徽章：类别+个体（内7 / CI2），fork 即 内7/内8
-  return { hue: hueSrc ? fnv1a(hueSrc) % 360 : 215, glyph };
+  const hueSrc = (s.key || (s.name || "") || (s.agentId || "")).trim();  // hue 源：sessionKey 优先——同 session 恒色（左缘身份线用）
+  const seq = s.seq ? String(s.seq) : "";                        // 唯一序号：个体身份 + 对应 Ctrl+Alt+N 热键位（unslop：唯一可辨识主体）
+  return { hue: hueSrc ? fnv1a(hueSrc) % 360 : 215, glyph: seq || "?" };
 }
 function renderIcon(p, s) {
   const { hue, glyph } = identOf(s);
@@ -745,6 +739,7 @@ function maskState(s, area) {
 }
 function renderMask(p, s, st) {
   p.pane.dataset.state = st.key;
+  if (s) p.pane.style.setProperty("--st-ico-h", String(identOf(s).hue));  // 左缘身份线（渲染门控内，非热路径）
   p.pane.classList.toggle("tier0", st.tier === 0);
   p.pane.classList.toggle("tier1", st.tier === 1);
   p.pane.classList.toggle("tier2", st.tier === 2);

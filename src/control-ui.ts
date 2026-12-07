@@ -5,7 +5,7 @@ import {
   type ControlUiSurfaceProps,
   type ControlUiViewContext,
 } from "openclaw/plugin-sdk/control-ui";
-import { handleHotkey, type HotkeyDeps } from "./hotkey.js";
+import { handleHotkey, spatialOrder, type HotkeyDeps, type HotkeySlot } from "./hotkey.js";
 import "./control-ui.css";
 
 /* ------------------------------------------------------------------ */
@@ -1204,6 +1204,7 @@ function maskTick(host: ControlUiHost): void {
   const layer = maskRuntime.layer;
   if (!layer) return;
   const seen = new Set<HTMLElement>();
+  const slots = spatialSlots(host); // REQ-20261207：每轮 tick 算一次空间编号（500ms 跟随布局变化）
   for (const el of findChatPanes()) {
     seen.add(el);
     const title = paneSessionTitle(el);
@@ -1241,8 +1242,8 @@ function maskTick(host: ControlUiHost): void {
     }
     const st = maskStateOf(s, paneWidth, area);
     const lastMin = Math.round((s?.lastActivityAt ?? 0) / 60000);
-    const rank = s ? rankedSessions(host).findIndex((x) => x.key === s.key) + 1 : 0;
-    const hotkey = rank >= 1 && rank <= 9 ? "Ctrl+Alt+" + rank : "";
+    const sIdx = slots.findIndex((x) => x.el === el); // REQ-20261207：空间编号（列优先，左上=1）
+    const hotkey = sIdx >= 0 && sIdx < 9 ? "Ctrl+Alt+" + (sIdx + 1) : "";
     const sig = st.key + "|" + st.label + "|" + (s?.unread === true ? "u" : "") + "|" + lastMin + "|" + st.preview.length + "|" + hotkey + "|" + Math.round(st.durMin) + "|" + st.level + "|" + Math.round(st.ratio * 100);
     if (mp.sig !== sig) {
       mp.sig = sig;
@@ -1334,28 +1335,29 @@ function balanceTick(host: ControlUiHost): void {
   }
 }
 
-/* ---- 窗格快捷键（REQ-20261206）：Ctrl+Alt+1..9 按队列排名聚焦窗格 ---- */
+/* ---- 窗格快捷键（REQ-20261206 → REQ-20261207）：Ctrl+Alt+1..9 按空间坐标聚焦窗格
+   （小M 2026-12-07 拍板「按坐标顺序排序」：左上=1、右下=N，列优先；布局不变编号永不变） */
+/** 空间槽位扫描：全部窗格按几何坐标列优先排序（编号=索引+1）；会话匹配失败的窗格不编号。 */
+function spatialSlots(host: ControlUiHost): HotkeySlot[] {
+  const items = [...document.querySelectorAll<HTMLElement>(".chat-split-view__cell")].flatMap((el) => {
+    const s = matchSessionByTitle(host, paneSessionTitle(el));
+    if (!s) return [];
+    const r = el.getBoundingClientRect();
+    return [{ key: s.key, el, left: r.left, top: r.top }];
+  });
+  return spatialOrder(items);
+}
+
 function startHotkeyLayer(host: ControlUiHost): () => void {
   const deps: HotkeyDeps = {
-    getRanked: () => rankedSessions(host).slice(0, 9),
-    getSelectedKey: () => host.sessions.selectedKey,
-    getPaneBySession: (key: string) => {
-      for (const cell of document.querySelectorAll<HTMLElement>(".chat-split-view__cell")) {
-        const s = matchSessionByTitle(host, paneSessionTitle(cell));
-        if (s?.key === key) return cell;
-      }
-      return null;
-    },
+    // 空间槽位现算：布局变化（split/close）自动跟随，布局不变编号不变
+    getSlot: (n: number) => spatialSlots(host)[n - 1] ?? null,
     // 聚焦窗格实际实现：宿主选中态切换（sessions.open 官方语义），蒙版/调衡 tick 自动跟随呈现
-    activatePane: () => {},
-    openSession: (s: { key: string }) => openMain(host, s as ControlUiSession),
-    document,
-  };
-  // activatePane 覆写：窗格可见时用 sessions.open 切选中；匹配失败回退 DOM 点击派发
-  deps.activatePane = (el: HTMLElement) => {
-    const s = matchSessionByTitle(host, paneSessionTitle(el));
-    if (s) openMain(host, s);
-    else el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    activatePane: (el: HTMLElement) => {
+      const s = matchSessionByTitle(host, paneSessionTitle(el));
+      if (s) openMain(host, s);
+      else el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    },
   };
   const onKeyDown = (ev: KeyboardEvent) => {
     try {

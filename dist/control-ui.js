@@ -1,7 +1,6 @@
 import { defineControlUiPlugin, } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder } from "./hotkey.js";
 import { ICON_CSS, MASK_HEAD_HTML, renderIcon } from "./session-icon.js";
-import "./control-ui.css";
 const PREFS_KEY = "session-tiler.prefs.v1";
 const PINS_KEY = "session-tiler.pins.v1";
 const LAYOUT_ORDER = ["focus", "balance", "monitor"];

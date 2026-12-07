@@ -15,4 +15,7 @@
 .st-page[data-density=narrow] .st-btns button{padding:2px 7px}
 .st-page[data-density=narrow] .st-hud{right:8px;bottom:8px;width:min(250px,82vw)}
 /* ---- 窗格自动调衡（F4 激进语义）：CSS 变量注入 + important 对抗宿主内联重置（BUG2 根治）---- */
-.chat-split-view.st-balance-on .chat-split-view__column>.chat-split-view__cell{flex-grow:var(--st-grow,1)!important;flex-basis:0 0 auto!important;min-height:var(--st-minh,200px)!important}
+.chat-split-view.st-balance-on .chat-split-view__column>.chat-split-view__cell{flex-grow:var(--st-grow,1)!important;flex-basis:0!important;min-height:var(--st-minh,200px)!important}
+
+/* ---- waitsub 状态徽章（REQ-20261207-waitsub）：等待子智能体 ---- */
+.st-pane-badge.waitsub{background:#26a69a2e;color:#8fdcd2}

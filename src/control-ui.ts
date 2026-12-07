@@ -6,7 +6,7 @@ import {
   type ControlUiViewContext,
 } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder, type HotkeyDeps, type HotkeySlot } from "./hotkey.js";
-import { activeSubParents, isBusyRow, type SubBusyRow } from "./session-state.js";
+import { activeDescendants, isBusyRow, type SubBusyRow } from "./session-state.js";
 import "./control-ui.css";
 
 /* ------------------------------------------------------------------ */
@@ -124,21 +124,28 @@ function isActive(s: ControlUiSession): boolean {
   return s.hasActiveRun === true || s.status === "running" || s.status === "queued";
 }
 
-/* ---- 等待子智能体（REQ-20261207-waitsub）：父会话名下活跃子智能体计数 ----
-   名册子行（subagentRole 非空）自带 parentSessionKey，反查父会话；每 tick 全量重算，无残留。 */
+/* ---- 等待子任务（REQ-20261207-waitsub 第二轮）：派生子树活跃度沿 parentSessionKey 向上传递 ----
+   多级派生树（根 → dashboard 子 → 子智能体）的根会话也能感知深层在工作；fork 边不传递。 */
 let subActiveCount: ReadonlyMap<string, number> = new Map();
 
-/** 合并主名册与观察查询行后重算子活跃映射（rankedSessions / maskTick / balanceTick 入口调用） */
+/** 合并主名册与观察查询行后重算子树活跃映射（rankedSessions / maskTick / balanceTick 入口调用） */
 function refreshSubBusy(host: ControlUiHost): void {
   const rows = host.sessions.rows ?? [];
   const seen = new Set(rows.map((r) => r.key));
   const merged: readonly SubBusyRow[] = [...rows, ...extraRows.filter((e) => !seen.has(e.key))];
-  subActiveCount = activeSubParents(merged);
+  subActiveCount = activeDescendants(merged);
 }
 
-/** 忙碌语义：自身运行中 或 名下有活跃子智能体（等待子智能体返回） */
+/** 忙碌语义：自身运行中 或 派生子树中有活跃后代（等待子任务返回） */
 function isBusy(s: ControlUiSession): boolean {
   return isBusyRow(s, subActiveCount);
+}
+
+/** Agent 显示名：host.agents 名册 name → identity.name → agentId → "Agent"（小M 2026-12-07：文案不写死「AI」） */
+function agentNameOf(host: ControlUiHost, s: ControlUiSession | null): string {
+  const id = s?.agentId ?? host.agents.selectedId ?? "";
+  const row = (host.agents.rows ?? []).find((a) => a.id === id);
+  return row?.name || row?.identity?.name || id || "Agent";
 }
 
 /** R1（DEF-06）：时间戳合法性钳制——非法/未来时间戳不得得 recency 分。 */
@@ -1158,17 +1165,17 @@ type MaskView = {
 /* 运行起点本地记录：宿主不提供 run start 时刻，首次观测到 working 即近似起点（刷新后重算，已知限制） */
 const runStartAt = new Map<string, number>();
 const DUR_CAPS = { WAIT: 30, RUN: 10, ERR: 60, IDLE: 480 } as const;
-const NTITLES: Record<MaskView["key"], string> = {
-  reply: "AI 已回复你的问题",
-  waityou: "AI 等你下一步指示",
-  err: "任务执行失败",
-  work: "正在执行任务",
-  waitsub: "等待子智能体返回",
-  idle: "空闲会话",
+const NTITLES: Record<MaskView["key"], (agent: string) => string> = {
+  reply: (a) => `${a} 已回复你的问题`,
+  waityou: (a) => `${a} 等你下一步指示`,
+  err: () => "任务执行失败",
+  work: () => "正在执行任务",
+  waitsub: (a) => `${a} 的子任务执行中`,
+  idle: () => "空闲会话",
 };
 
-/** 导出供准入测试（tests/session-state.test.ts）直接驱动状态互斥链 */
-export function maskStateOf(s: ControlUiSession | null, paneWidth: number, area: number, subCount = 0): MaskView {
+/** 导出供准入测试（tests/session-state.test.ts）直接驱动状态互斥链；agentName 供文案（小M：不写死「AI」） */
+export function maskStateOf(s: ControlUiSession | null, paneWidth: number, area: number, subCount = 0, agentName = "Agent"): MaskView {
   // 密度档位按窗格「宽度」判定（窄而高的窗格也要用完整布局填满高度，2026-12-05 蒙版空白修复）
   const tier: 0 | 1 | 2 = paneWidth < 220 ? 0 : paneWidth < 316 ? 1 : 2;
   const now = Date.now();
@@ -1188,7 +1195,7 @@ export function maskStateOf(s: ControlUiSession | null, paneWidth: number, area:
     const durMin = Math.min(waitMin, DUR_CAPS.ERR);
     return { key: "err", label: "出错 · 点击查看", badgeCls: "err", meta: "最近一次执行失败 " + when, lastUser, preview, unread,
       durMin, durCapLabel: "已失败", ratio: durMin / DUR_CAPS.ERR, level: durMin < DUR_CAPS.ERR * 0.4 ? "low" : durMin < DUR_CAPS.ERR * 0.75 ? "mid" : "high",
-      ntitle: NTITLES.err, body: s.lastMessagePreview ? clipText(s.lastMessagePreview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : "任务执行失败", actionHint: "点击查看出错现场 →", ...base };
+      ntitle: NTITLES.err(agentName), body: s.lastMessagePreview ? clipText(s.lastMessagePreview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : "任务执行失败", actionHint: "点击查看出错现场 →", ...base };
   }
   if (working) {
     if (!runStartAt.has(s.key)) runStartAt.set(s.key, now);
@@ -1196,28 +1203,28 @@ export function maskStateOf(s: ControlUiSession | null, paneWidth: number, area:
     const body = s.activitySummary?.text ? clipText(s.activitySummary.text, tier === 0 ? 40 : tier === 1 ? 90 : 170) : (preview || "正在执行…");
     return { key: "work", label: "工作中", badgeCls: "work", meta: "最近活跃 " + when, lastUser, preview, unread,
       durMin, durCapLabel: "已跑", ratio: Math.min(durMin / DUR_CAPS.RUN, 1), level: durMin < DUR_CAPS.RUN * 0.4 ? "low" : durMin < DUR_CAPS.RUN * 0.75 ? "mid" : "high",
-      ntitle: NTITLES.work, body, actionHint: "点击插队查看 →", ...base };
+      ntitle: NTITLES.work(agentName), body, actionHint: "点击插队查看 →", ...base };
   }
   runStartAt.delete(s.key);
-  /* waitsub（REQ-20261207-waitsub）：子代理在场=外勤中，优先于 reply/waityou/idle（未读经 nmeta 展示不丢失） */
+  /* waitsub（REQ-20261207-waitsub 第二轮）：派生子树活跃=外勤中，优先于 reply/waityou/idle；计数为全部后代层级活跃数 */
   if (subCount > 0) {
     const durMin = Math.min(waitMin, DUR_CAPS.WAIT);
-    return { key: "waitsub", label: "子代理执行中", badgeCls: "waitsub",
-      meta: subCount + " 个子智能体执行中 · " + when, lastUser, preview, unread,
+    return { key: "waitsub", label: "子任务执行中", badgeCls: "waitsub",
+      meta: subCount + " 个子任务执行中 · " + when, lastUser, preview, unread,
       durMin, durCapLabel: "已等", ratio: durMin / DUR_CAPS.WAIT, level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
-      ntitle: NTITLES.waitsub, body: subCount + " 个子智能体执行中" + (preview ? " · " + clipText(preview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : ""), actionHint: "点击查看进度 →", ...base };
+      ntitle: NTITLES.waitsub(agentName), body: subCount + " 个子任务执行中" + (preview ? " · " + clipText(preview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : ""), actionHint: "点击查看进度 →", ...base };
   }
   if (unread) {
     const durMin = Math.min(waitMin, DUR_CAPS.WAIT);
     return { key: "reply", label: "有新回复", badgeCls: "reply", meta: when + " 到达，点击查看", lastUser, preview, unread,
       durMin, durCapLabel: "已等", ratio: durMin / DUR_CAPS.WAIT, level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
-      ntitle: NTITLES.reply, body: preview || "（无摘要）", actionHint: "点击查看回复 →", ...base };
+      ntitle: NTITLES.reply(agentName), body: preview || "（无摘要）", actionHint: "点击查看回复 →", ...base };
   }
   if (preview) {
     const durMin = Math.min(waitMin, DUR_CAPS.WAIT);
     return { key: "waityou", label: "等你输入", badgeCls: "waityou", meta: "等了 " + when, lastUser, preview, unread: false,
       durMin, durCapLabel: "已等", ratio: durMin / DUR_CAPS.WAIT, level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
-      ntitle: NTITLES.waityou, body: preview, actionHint: "", ...base };
+      ntitle: NTITLES.waityou(agentName), body: preview, actionHint: "", ...base };
   }
   const durMin = Math.min(waitMin, DUR_CAPS.IDLE);
   return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲 " + when, lastUser: "", preview: "", unread: false,
@@ -1297,7 +1304,7 @@ function maskTick(host: ControlUiHost): void {
       mp = { el, mask, sig: "" };
       maskRuntime.panes.set(el, mp);
     }
-    const st = maskStateOf(s, paneWidth, area, s ? subActiveCount.get(s.key) ?? 0 : 0);
+  const st = maskStateOf(s, paneWidth, area, s ? subActiveCount.get(s.key) ?? 0 : 0, agentNameOf(host, s));
     const lastMin = Math.round((s?.lastActivityAt ?? 0) / 60000);
     const sIdx = slots.findIndex((x) => x.el === el); // REQ-20261207：空间编号（列优先，左上=1）
     const hotkey = sIdx >= 0 && sIdx < 9 ? "Ctrl+Alt+" + (sIdx + 1) : "";

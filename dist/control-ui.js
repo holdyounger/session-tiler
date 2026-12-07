@@ -1,7 +1,7 @@
 import { defineControlUiPlugin, } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder } from "./hotkey.js";
 import { activeDescendants, isBusyRow } from "./session-state.js";
-import { ICON_CSS, MASK_HEAD_HTML, renderIcon } from "./session-icon.js";
+import { ICON_CSS, MASK_HEAD_HTML, identOf, renderIcon, startListBadgeLayer } from "./session-icon.js";
 import { assignByTitles, matchRowsByTitle, sessionTitle } from "./pane-match.js";
 import "./control-ui.css";
 const PREFS_KEY = "session-tiler.prefs.v1";
@@ -563,9 +563,11 @@ function mountSessionWall(host, getSessions, opts) {
                 }
                 const grow = Math.round(share * 1e3);
                 if (p.lastGrow !== grow) {
+                    const delta = Math.abs(grow - (p.lastGrow ?? 0)) / Math.max(grow, 1);
                     p.pane.style.flexGrow = String(grow);
                     p.lastGrow = grow;
-                    markJustMoved(p.pane);
+                    if (delta > 0.08)
+                        markJustMoved(p.pane);
                 }
                 const slim = share < 0.13;
                 p.pane.classList.toggle("slim", slim);
@@ -927,7 +929,7 @@ const MASK_KEY = "session-tiler.mask.v1";
    unslop §9 采纳：一条 easing 曲线（与蒙版同款）；prefers-reduced-motion 禁用；
    拖拽宽限（.st-split-dragging 规则预置，接线待 DEF-14 增强项）；呼吸 = 变化窗格 outline 微亮反馈 */
 const LAYOUT_ANIM_CSS = [
-    ".st-balance-on .chat-split-view__cell{transition:flex-grow 320ms cubic-bezier(.22,.8,.3,1)}",
+    ".st-balance-on .chat-split-view__cell{transition:flex-grow 320ms cubic-bezier(.22,.8,.3,1);contain:layout style}",
     ".st-pane{transition:flex-grow 320ms cubic-bezier(.22,.8,.3,1)}",
     ".chat-split-view__column{transition:width 320ms cubic-bezier(.22,.8,.3,1)}",
     ".st-split-dragging .chat-split-view__column,.st-split-dragging .chat-split-view__cell,.st-split-dragging .st-pane{transition:none}",
@@ -1030,8 +1032,10 @@ const MASK_CSS = [
     ".st-pmask.st-h .st-pm-nmeta{flex:0 0 auto}",
     ".st-pmask.st-h .st-pm-naction{flex:0 0 auto}",
     ".st-pmask.st-h .st-pm-nbody,.st-pmask.st-h .st-pm-bar,.st-pmask.st-h .st-pm-user,.st-pmask.st-h .st-pm-sep{display:none!important}",
+    /* st-h 单行横排：双元素 icon 只留字形药丸，数字方块不占行（2026-12-07 15:1x 与 icon 线协调） */
+    ".st-pmask.st-h .st-ico-num{display:none!important}",
 ].join("\n");
-const maskRuntime = { styleEl: null, layer: null, tickTimer: null, panes: new Map(), hoverMask: null, onMove: null, onPtrDown: null };
+const maskRuntime = { styleEl: null, layer: null, tickTimer: null, panes: new Map(), hoverMask: null, onMove: null, onPtrDown: null, list: null };
 /* BUG2（2026-12-07 小M 报障）：宿主 handlePaneFocus 绑 cell pointerdown 且不过滤鼠标按键，
    右键穿透会把非激活窗格置为 active → 蒙版被摘 + 布局重调。非主键（右/中键）在 capture
    阶段拦截（宿主监听在 cell 自身，target 阶段拦不住）；仅 stopPropagation，
@@ -1344,7 +1348,7 @@ function maskTick(host) {
             layer.append(mask);
             mp = { el, mask, sig: "", icoEl: mask.querySelector(".st-pm-ico"), lastIconSig: "" };
             maskRuntime.panes.set(el, mp);
-            renderIcon(mp, s, title); // 身份 icon：建格渲染一次（§5.6）；此后仅签名变化才写
+            // 建格渲染由本 tick 下方无条件调用承担（同一调用内，免双写）
         }
         const r = el.getBoundingClientRect();
         const st = maskStateOf(s, paneWidth, area, s ? subActiveCount.get(s.key) ?? 0 : 0, r.height);
@@ -1356,7 +1360,7 @@ function maskTick(host) {
             mp.sig = sig;
             renderMask(mp, s, st, title, hotkey);
         }
-        renderIcon(mp, s, title); // 独立签名 hue:glyph 幂等：热路径仅字符串比对，签名不变零 DOM 写入（§5.6）
+        renderIcon(mp, s, title, sIdx >= 0 ? String(sIdx + 1) : ""); // 双元素：序号=spatialSlots 空间位（与 Ctrl+Alt+N 同源同值）；hue:glyph:seq 签名幂等零多余写入（§5.6）
         const compact = r.height < 110;
         mp.mask.classList.toggle("st-compact", compact);
         mp.mask.classList.toggle("st-tier0", compact || st.tier === 0);
@@ -1377,6 +1381,13 @@ function maskTick(host) {
             maskRuntime.panes.delete(el);
             paneBindings.delete(el); // P1：去 tick 清理已断开窗格的粘滞绑定（重连后重新走 provisional→转正）
         }
+    }
+    /* session 列表数字徽章（窗格↔列表双向对应）：序号=spatialSlots 同源同值（与 hotkey 角标一致），
+       色相=sessionKey 恒色（与窗格徽章成对）；每 tick 现算推送，装饰器侧签名幂等零多余写入 */
+    if (maskRuntime.list) {
+        const byKey = new Map((host.sessions.rows ?? []).map((r) => [r.key, r]));
+        const entries = slots.map((slot, i) => ({ key: slot.key, seq: i + 1, hue: identOf(byKey.get(slot.key) ?? null, "").hue }));
+        maskRuntime.list.update(entries);
     }
     // balanceTick 已解耦至独立 balance-layer（蒙版关闭时调衡不再死链）
 }
@@ -1471,10 +1482,12 @@ export function balanceTick(host) {
             const growNext = String(Math.max(1, Math.round(shares[j] * 1000)));
             cell.style.setProperty("--st-grow", growNext);
             cell.style.setProperty("--st-minh", cellMinsPx[j] + "px");
-            /* 变化微呼吸：--st-grow 变化的窗格 outline 微亮（柔和档位伴生效果） */
+            /* 变化微呼吸：--st-grow 变化的窗格 outline 微亮；幅度 >8% 才呼吸（微变化不呼吸，减频防抖） */
             if (cell.dataset.stGrowLast !== growNext) {
+                const delta = Math.abs(Number(growNext) - Number(cell.dataset.stGrowLast ?? 0)) / Math.max(Number(growNext), 1);
                 cell.dataset.stGrowLast = growNext;
-                markJustMoved(cell);
+                if (delta > 0.08)
+                    markJustMoved(cell);
             }
         });
     }
@@ -1561,6 +1574,7 @@ function startMaskLayer(host) {
     document.body.append(layer);
     maskRuntime.styleEl = styleEl;
     maskRuntime.layer = layer;
+    maskRuntime.list = startListBadgeLayer(document); // session 列表数字徽章（窗格↔列表双向对应）
     const tick = () => {
         try {
             maskTick(host);
@@ -1606,6 +1620,8 @@ function startMaskLayer(host) {
         for (const [, mp] of maskRuntime.panes)
             mp.mask.remove();
         maskRuntime.panes.clear();
+        maskRuntime.list?.dispose(); // 列表徽章：断开 observer + 摘除全部徽章 + 移除样式
+        maskRuntime.list = null;
         maskRuntime.layer?.remove();
         maskRuntime.styleEl?.remove();
         maskRuntime.layer = null;

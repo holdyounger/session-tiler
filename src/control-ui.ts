@@ -1450,6 +1450,7 @@ function maskTick(host: ControlUiHost): void {
     seen.add(el);
     const { s } = assigned[pi];
     const title = paneSessionTitle(el);
+    const quiet = Date.now() < switchQuietUntil; // P1G：切换安静窗——内容渲染推迟（几何由 P1D 逐帧跟随，文字陈旧 ≤1s 无感）
     // 活动窗格双保险：宿主原生 --active 修饰类优先，selectedKey 匹配兜底
     const active = el.classList.contains("chat-split-view__cell--active") || (!!s && s.key === host.sessions.selectedKey);
     // 窗格面积占比（视口为基准）→ 蒙版数据密度三档
@@ -1482,11 +1483,11 @@ function maskTick(host: ControlUiHost): void {
     const sIdx = slots.findIndex((x) => x.el === el); // REQ-20261207：空间编号（列优先，左上=1）
     const hotkey = sIdx >= 0 && sIdx < 9 ? "Ctrl+Alt+" + (sIdx + 1) : "";
     const sig = st.key + "|" + st.label + "|" + (s?.unread === true ? "u" : "") + "|" + lastMin + "|" + st.preview.length + "|" + hotkey + "|" + Math.round(st.durMin) + "|" + st.level + "|" + Math.round(st.ratio * 100) + "|" + (st.rich ? "r" : "") + "|" + st.lastUser.length;
-    if (mp.sig !== sig) {
+    if (!quiet && mp.sig !== sig) {
       mp.sig = sig;
       renderMask(mp, s, st, title, hotkey);
     }
-    renderIcon(mp, s, title, sIdx >= 0 ? String(sIdx + 1) : ""); // 双元素：序号=spatialSlots 空间位（与 Ctrl+Alt+N 同源同值）；hue:glyph:seq 签名幂等零多余写入（§5.6）
+    if (!quiet) renderIcon(mp, s, title, sIdx >= 0 ? String(sIdx + 1) : ""); // 双元素：序号=spatialSlots 空间位（与 Ctrl+Alt+N 同源同值）；hue:glyph:seq 签名幂等零多余写入（§5.6）
     const compact = r.height < 110;
     mp.mask.classList.toggle("st-compact", compact);
     mp.mask.classList.toggle("st-tier0", compact || st.tier === 0);
@@ -1751,24 +1752,41 @@ export function startBalanceLayer(host: ControlUiHost): () => void {
       /* 宿主 DOM 变化窗口期静默，下一轮恢复 */
     }
   };
-  /* P1A（2026-12-07 切换卡顿专项）：选择变化即时跟随——宿主 SolidJS 委托 pointerdown 更新 --active 类，
-     原实现只等 500ms interval 才调衡（活页实测点击→grow 写入 844ms/682ms）。
-     60ms 单发延迟：等宿主委托完成类转移再调衡；快捷键路径的合成 pointerdown 同样命中。 */
+  /* P1A（2026-12-07 切换卡顿专项）：选择变化即时跟随——宿主 SolidJS 委托 pointerdown 更新 --active 类。
+     P1F（同日 17:2x，小M 二次反馈「还是不流畅」）：固定 60ms 会撞进宿主重挂载冻结窗（实测 ~400ms），
+     动画在冻结帧里播=又变瞬跳；改 requestIdleCallback(timeout 250)——主线程一喘气就写：
+     空闲时 ~16ms 起步（跟手），繁忙时冻结一结束立即起步（320ms 动画完整可见）；无 rIC 环境回退 60ms。 */
   let follow: ReturnType<typeof setTimeout> | undefined;
+  let followIdle = 0;
+  const cancelFollow = () => {
+    clearTimeout(follow);
+    follow = undefined;
+    const cic = (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback;
+    if (followIdle && typeof cic === "function") cic(followIdle);
+    followIdle = 0;
+  };
   const onCellPointer = (ev: Event) => {
     const t = ev.target;
     if (!(t instanceof Element) || !t.closest(".chat-split-view__cell")) return;
     if ((ev as PointerEvent).button > 0) return; // 与 BUG2 守卫同口径：仅左键激活语义
     switchQuietUntil = Date.now() + 1000; // P1B：切换后 1s 安静窗
-    clearTimeout(follow);
-    follow = setTimeout(tick, 60);
+    cancelFollow();
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (typeof ric === "function") {
+      followIdle = ric(() => {
+        followIdle = 0;
+        tick();
+      }, { timeout: 250 });
+    } else {
+      follow = setTimeout(tick, 60); // 测试环境（无 rIC）/兜底
+    }
   };
   document.addEventListener("pointerdown", onCellPointer, { capture: true });
   const timer = setInterval(tick, 500);
   tick();
   return () => {
     clearInterval(timer);
-    clearTimeout(follow);
+    cancelFollow();
     document.removeEventListener("pointerdown", onCellPointer, { capture: true });
   };
 }
@@ -1834,6 +1852,7 @@ export function startMaskLayer(host: ControlUiHost): () => void {
   const onMove = (e: MouseEvent) => {
     const now = Date.now();
     if (now - lastMove < 80) return;
+    if (now < switchQuietUntil) return; // P1G：安静窗跳过 elementFromPoint（强制 hit-test 与动画争帧）
     lastMove = now;
     const hit = document.elementFromPoint(e.clientX, e.clientY);
     const pane = hit?.closest<HTMLElement>(".chat-split-view__cell");

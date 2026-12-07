@@ -193,7 +193,7 @@
   .badge.pin       { background: rgba(228,230,234,.07); }
 
   /* ---- 身份 icon（方案 A：标题哈希色 + 字形 tile · session-icon-proposal v1.0 §5）----
-     确定性身份：FNV-1a(name)→hue，0 配置 / 无网络 / 无图片；字形 CJK 首字 / 拉丁首二字大写。
+     确定性身份：hue=FNV-1a(sessionKey)（fork 副本永不撞色）、字形=标题首字（FNV-1a 名称回退），0 配置 / 无网络 / 无图片；字形 CJK 首字 / 拉丁首二字大写。
      类名沿用真插件命名 st-pm-ico：demo 既有 .pm-ico 已被蒙版中部「状态图标」占用（PM 文档
      「demo 无同名冲突」假设与现状不符），同名会撞 [data-state] 底色/字色覆盖，故不换名直接接入。
      tier 尺寸纯 CSS 跟随 .pane.tier0/1/2（relayout 既有 class，零新增 JS）；icon 本体永不动画。 */
@@ -288,6 +288,7 @@
 let idSeq = 0;
 const mk = (name, opts = {}) => ({
   id: "s" + (++idSeq), name,
+  key: opts.key || ("sess-" + String(idSeq + 1).padStart(3, "0")),   // 模拟 sessionKey（分支/改名恒定）
   running: !!opts.running, pinned: !!opts.pinned,
   lastMin: opts.lastMin ?? 60,
   bornAt: Date.now() - (opts.lastMin ?? 60) * 60000,   // v3：会话年龄基准（蒙版中部模块 / 底部 meta 条展示用）
@@ -300,9 +301,9 @@ const sessions = [
   mk("规则白名单评审", { lastMin: 25, pinned: true }),
   mk("网段策略改造", { lastMin: 90 }),
   mk("CVE 检测脚本", { lastMin: 200 }),
-  mk("站点日报", { lastMin: 400 }),
   mk("VM 现场批量验证", { lastMin: 600 }),
-  mk("临时记事", { lastMin: 1500 }),
+  mk("内存崩溃栈分析", { key: "fork-0a", lastMin: 400 }),   // fork 副本：同标题 → 同字形「内」
+  mk("内存崩溃栈分析", { key: "fork-1b", lastMin: 1500 }),  // fork 副本：sessionKey 不同 → 颜色必不同
 ];
 let focusId = sessions[0].id;
 let auto = true;
@@ -665,7 +666,7 @@ function renderMsgs(s) {
 }
 
 /* ================= 身份 icon（方案 A：标题哈希色 + 字形 tile · session-icon-proposal v1.0 §5.3–5.6）=================
-   确定性身份：FNV-1a(name)→hue（同名恒同色同形）；字形 CJK/音节文字首字、拉丁/数字首二字大写。
+   确定性身份：hue=FNV-1a(sessionKey)（fork 副本永不撞色）、字形=标题首字（FNV-1a 名称回退）（同名恒同色同形）；字形 CJK/音节文字首字、拉丁/数字首二字大写。
    回退链：name → agentId → 默认（hue 215 + "S"）。demo 字段为 s.name（真插件对应 session.title）。
    渲染仅建格一次 + 签名幂等（同 lastBadgeSig/lastMaskSig 机制），tier 尺寸由 CSS 承载，relayout 零写入。 */
 function fnv1a(str) {
@@ -686,8 +687,9 @@ function glyphOf(src) {
 }
 function identOf(s) {
   const title = (s.name || "").trim();          // demo 字段：s.name（真插件：session.title）
-  const src = title || (s.agentId || "").trim();
-  return { hue: src ? fnv1a(src) % 360 : 215, glyph: glyphOf(src) };
+  const hueSrc = (s.key || title || (s.agentId || "")).trim();   // hue 源：sessionKey 优先——fork 副本标题相同也永不撞色
+  const glyphSrc = title || (s.agentId || "").trim();            // 字形源：标题（语义识别）
+  return { hue: hueSrc ? fnv1a(hueSrc) % 360 : 215, glyph: glyphSrc ? glyphOf(glyphSrc) : "S" };
 }
 function renderIcon(p, s) {
   const { hue, glyph } = identOf(s);

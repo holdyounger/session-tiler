@@ -288,6 +288,7 @@
 let idSeq = 0;
 const mk = (name, opts = {}) => ({
   id: "s" + (++idSeq), name,
+  seq: idSeq + 1,                                                    // 唯一序号（身份徽章 + Ctrl+Alt+N 热键位）
   key: opts.key || ("sess-" + String(idSeq + 1).padStart(3, "0")),   // 模拟 sessionKey（分支/改名恒定）
   running: !!opts.running, pinned: !!opts.pinned,
   lastMin: opts.lastMin ?? 60,
@@ -687,9 +688,12 @@ function glyphOf(src) {
 }
 function identOf(s) {
   const title = (s.name || "").trim();          // demo 字段：s.name（真插件：session.title）
-  const hueSrc = (s.key || title || (s.agentId || "")).trim();   // hue 源：sessionKey 优先——fork 副本标题相同也永不撞色
-  const glyphSrc = title || (s.agentId || "").trim();            // 字形源：标题（语义识别）
-  return { hue: hueSrc ? fnv1a(hueSrc) % 360 : 215, glyph: glyphSrc ? glyphOf(glyphSrc) : "S" };
+  const hueSrc = (s.key || title || (s.agentId || "")).trim();   // hue 源：sessionKey 优先——同 session 恒色（色彩记忆）
+  const seq = s.seq ? String(s.seq) : "";                        // 唯一序号：个体身份 + 对应 Ctrl+Alt+N 热键位
+  return {
+    hue: hueSrc ? fnv1a(hueSrc) % 360 : 215,
+    glyph: seq || (glyphSrc ? glyphOf(glyphSrc) : "S"),
+  };
 }
 function renderIcon(p, s) {
   const { hue, glyph } = identOf(s);
@@ -699,6 +703,7 @@ function renderIcon(p, s) {
   p.icoEl.style.setProperty("--st-ico-h", String(hue));
   p.icoEl.textContent = glyph;
   p.icoEl.dataset.len = glyph.length > 1 ? "2" : "1";
+  if (s.name) p.icoEl.title = "#" + (s.seq || "") + " " + s.name;
 }
 
 /* ================= 蒙版：状态互斥判定 + 三档降级渲染 ================= */

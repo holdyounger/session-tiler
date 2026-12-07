@@ -7,6 +7,7 @@ import {
 } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder, type HotkeyDeps, type HotkeySlot } from "./hotkey.js";
 import { ICON_CSS, MASK_HEAD_HTML, renderIcon } from "./session-icon.js";
+import { assignByTitles, matchRowsByTitle, sessionTitle, type PaneAssign, type PaneBind } from "./pane-match.js";
 import "./control-ui.css";
 
 /* ------------------------------------------------------------------ */
@@ -136,9 +137,7 @@ function recencyScore(s: ControlUiSession, now: number): number {
   return 0;
 }
 
-function sessionTitle(s: ControlUiSession): string {
-  return s.displayName || s.label || s.derivedTitle || s.autoLabel || s.key;
-}
+/* sessionTitle 已收敛至 pane-match.ts（2026-12-07 P1 塌缩修复：匹配核心纯函数化） */
 
 /** 分数越高越靠前：工作中 > 输入中/选中 > 手动钉选 > 最近活跃。 */
 function score(s: ControlUiSession, selectedKey: string, now: number): number {
@@ -872,7 +871,7 @@ function mountSplitLayoutManager(scope: HTMLElement, host?: ControlUiHost): { di
       for (const cell of cellsIn) {
         const focused = host ? isFocusedCell(cell, host) : cell.classList.contains("chat-split-view__cell--active");
         if (focused) return 260;
-        const s = host ? matchSessionByTitle(host, paneSessionTitle(cell)) : null;
+        const s = host ? resolvePaneSession(host, cell) : null;
         if (s && (isActive(s) || s.unread === true)) w = Math.max(w, 150);
       }
       return w;
@@ -1153,16 +1152,46 @@ function paneSessionTitle(el: HTMLElement): string {
   return (nm?.textContent || crumb?.textContent || "").trim();
 }
 
+/* ---- 窗格↔会话匹配（2026-12-07 P1 塌缩修复）----
+   原实现：`t.includes(title) || title.includes(t)` 双向模糊取 first match。
+   热键切换时 SolidJS 重渲染中间态里 agent-name 短暂显示 agent 名/空串（1-3 字），
+   大量 session title includes 短串 → 多格同 tick 命中同一行 → 1,2,3,4,5,6 塌缩为 1,1,1,1,1,6。
+   现拆为两层：
+   ① matchSessionByTitle：纯匹配收紧（短 title 只允许精确；反向包含限 ≥6 字 session title）——
+      精确路径行为零变化；spatialSlots/hotkey 等既有消费方自动受益（消费代码零改动）；
+   ② assignSessions：per-pane 粘滞绑定 + 同 tick 去重（maskTick 主链路批量决策）。 */
 function matchSessionByTitle(host: ControlUiHost, title: string): ControlUiSession | null {
-  if (!title) return null;
-  let best: ControlUiSession | null = null;
-  for (const row of host.sessions.rows ?? []) {
-    const t = sessionTitle(row);
-    if (!t) continue;
-    if (t === title) return row;
-    if (t.includes(title) || title.includes(t)) best = best ?? row;
-  }
-  return best;
+  return matchRowsByTitle(host.sessions.rows ?? [], title);
+}
+
+/** 窗格粘滞绑定表（pane-match.ts PaneBind）：WeakMap 随 pane 元素生命周期，key 稳定跨 roster 重建 */
+const paneBindings = new WeakMap<HTMLElement, PaneBind>();
+
+/**
+ * 批量分配（P1 塌缩修复主入口，maskTick 每 tick 调一次）：
+ * - 精确匹配立即绑定/换绑（行为零变化）；
+ * - 模糊命中需连续 2 tick 一致才换绑/转正；中间态（无候选）保持粘滞 → 不塌缩；
+ * - 同 tick 已被精确占用的 session，其余窗格模糊跳过（同名/包含关系不再多格吸附同一行）。
+ */
+export function assignSessions(host: ControlUiHost, panes: HTMLElement[]): PaneAssign[] {
+  const titles = panes.map(paneSessionTitle);
+  const idx = new Map<number, PaneBind>();
+  panes.forEach((el, i) => {
+    const b = paneBindings.get(el);
+    if (b) idx.set(i, b);
+  });
+  const out = assignByTitles(host.sessions.rows ?? [], titles, idx);
+  panes.forEach((el, i) => paneBindings.set(el, idx.get(i) ?? { boundKey: null, streak: 0, pendingKey: null }));
+  return out;
+}
+
+/** 读路径（调衡/聚焦/激活等单格消费）：严格匹配优先，无命中回粘滞绑定（中间态保持既有判定）。 */
+function resolvePaneSession(host: ControlUiHost, el: HTMLElement): ControlUiSession | null {
+  const strict = matchSessionByTitle(host, paneSessionTitle(el));
+  if (strict) return strict;
+  const bk = paneBindings.get(el)?.boundKey;
+  if (bk != null) return (host.sessions.rows ?? []).find((r) => r.key === bk) ?? null;
+  return null;
 }
 
 type MaskView = {
@@ -1300,10 +1329,15 @@ function maskTick(host: ControlUiHost): void {
   if (!layer) return;
   const seen = new Set<HTMLElement>();
   const slots = spatialSlots(host); // REQ-20261207：每轮 tick 算一次空间编号（500ms 跟随布局变化）
-  for (const el of findChatPanes()) {
+  const panes = findChatPanes();
+  /* P1 塌缩修复（2026-12-07）：每轮一次批量决策（粘滞绑定 + 同 tick 去重），
+     中间态风暴期间粘滞保持 → 蒙版显示不塌缩；精确匹配路径行为零变化 */
+  const assigned = assignSessions(host, panes);
+  for (let pi = 0; pi < panes.length; pi++) {
+    const el = panes[pi];
     seen.add(el);
+    const { s } = assigned[pi];
     const title = paneSessionTitle(el);
-    const s = matchSessionByTitle(host, title);
     // 活动窗格双保险：宿主原生 --active 修饰类优先，selectedKey 匹配兜底
     const active = el.classList.contains("chat-split-view__cell--active") || (!!s && s.key === host.sessions.selectedKey);
     // 窗格面积占比（视口为基准）→ 蒙版数据密度三档
@@ -1370,6 +1404,7 @@ function maskTick(host: ControlUiHost): void {
     if (!seen.has(el) || !el.isConnected) {
       mp.mask.remove();
       maskRuntime.panes.delete(el);
+      paneBindings.delete(el); // P1：去 tick 清理已断开窗格的粘滞绑定（重连后重新走 provisional→转正）
     }
   }
   // balanceTick 已解耦至独立 balance-layer（蒙版关闭时调衡不再死链）
@@ -1385,7 +1420,7 @@ const BAL_KEY = "session-tiler.balance.v1";
 /* 旧 allocateBal（γ=0.45 均权幂分配）已退役（REQ-20261207 v2）：格级/列级均改用聚焦抢占 allocateMin。 */
 
 function cellScoreOf(el: HTMLElement, host: ControlUiHost): number {
-  const s = matchSessionByTitle(host, paneSessionTitle(el));
+  const s = resolvePaneSession(host, el);
   let v = 1;
   if (s) {
     const now = Date.now();
@@ -1402,7 +1437,7 @@ function cellScoreOf(el: HTMLElement, host: ControlUiHost): number {
    小M 2026-12-07 拍板：用户活动窗格最高优先——非聚焦格（含工作/未读）weight=0，
    只保各自最小蒙版数据档（minHOf）；聚焦格按 score^0.6 抢剩余全部高度。 */
 function isFocusedCell(el: HTMLElement, host: ControlUiHost): boolean {
-  const s = matchSessionByTitle(host, paneSessionTitle(el));
+  const s = resolvePaneSession(host, el);
   return el.classList.contains("chat-split-view__cell--active") || (!!s && s.key === host.sessions.selectedKey);
 }
 
@@ -1410,7 +1445,7 @@ function isFocusedCell(el: HTMLElement, host: ControlUiHost): boolean {
     2026-12-07 11:11 小M 反馈：88/52 档压缩太极限，蒙版数据显示不全 → 抬高。 */
 function minHOf(el: HTMLElement, host: ControlUiHost): number {
   if (isFocusedCell(el, host)) return 300;
-  const s = matchSessionByTitle(host, paneSessionTitle(el));
+  const s = resolvePaneSession(host, el);
   if (s && (isActive(s) || s.unread === true)) return 132;
   return 96;
 }
@@ -1492,7 +1527,7 @@ function startHotkeyLayer(host: ControlUiHost): () => void {
     getSlot: (n: number) => spatialSlots(host)[n - 1] ?? null,
     // 聚焦窗格实际实现：宿主选中态切换（sessions.open 官方语义），蒙版/调衡 tick 自动跟随呈现
     activatePane: (el: HTMLElement) => {
-      const s = matchSessionByTitle(host, paneSessionTitle(el));
+      const s = resolvePaneSession(host, el); // 粘滞回退：中间态不再误开模糊 first match 会话
       if (s) openMain(host, s);
       else el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     },

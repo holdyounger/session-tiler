@@ -6,6 +6,7 @@ import {
   type ControlUiViewContext,
 } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder, type HotkeyDeps, type HotkeySlot } from "./hotkey.js";
+import { activeSubParents, isBusyRow, type SubBusyRow } from "./session-state.js";
 import "./control-ui.css";
 
 /* ------------------------------------------------------------------ */
@@ -123,6 +124,23 @@ function isActive(s: ControlUiSession): boolean {
   return s.hasActiveRun === true || s.status === "running" || s.status === "queued";
 }
 
+/* ---- 等待子智能体（REQ-20261207-waitsub）：父会话名下活跃子智能体计数 ----
+   名册子行（subagentRole 非空）自带 parentSessionKey，反查父会话；每 tick 全量重算，无残留。 */
+let subActiveCount: ReadonlyMap<string, number> = new Map();
+
+/** 合并主名册与观察查询行后重算子活跃映射（rankedSessions / maskTick / balanceTick 入口调用） */
+function refreshSubBusy(host: ControlUiHost): void {
+  const rows = host.sessions.rows ?? [];
+  const seen = new Set(rows.map((r) => r.key));
+  const merged: readonly SubBusyRow[] = [...rows, ...extraRows.filter((e) => !seen.has(e.key))];
+  subActiveCount = activeSubParents(merged);
+}
+
+/** 忙碌语义：自身运行中 或 名下有活跃子智能体（等待子智能体返回） */
+function isBusy(s: ControlUiSession): boolean {
+  return isBusyRow(s, subActiveCount);
+}
+
 /** R1（DEF-06）：时间戳合法性钳制——非法/未来时间戳不得得 recency 分。 */
 function recencyScore(s: ControlUiSession, now: number): number {
   const t = s.lastActivityAt ?? s.updatedAt ?? s.lastAssistantMessage?.timestamp ?? 0;
@@ -142,7 +160,7 @@ function sessionTitle(s: ControlUiSession): string {
 /** 分数越高越靠前：工作中 > 输入中/选中 > 手动钉选 > 最近活跃。 */
 function score(s: ControlUiSession, selectedKey: string, now: number): number {
   let v = 0;
-  if (isActive(s)) v += 100;
+  if (isBusy(s)) v += 100;
   if (s.key === selectedKey) v += 80;
   if (state.typingKey === s.key && now - state.typingAt < 120_000) v += 40;
   if (state.pins.has(s.key)) v += 60;
@@ -166,6 +184,7 @@ function mergeExtraIntoRoster(rosterRow: ControlUiSession, extraRow: ControlUiSe
 
 function rankedSessions(host: ControlUiHost, rowsOverride?: readonly ControlUiSession[]): ControlUiSession[] {
   const now = Date.now();
+  refreshSubBusy(host); // REQ-20261207-waitsub：评分前重算（等待子智能体=忙碌）
   const rows = rowsOverride ?? host.sessions.rows;
   const byKey = new Map<string, ControlUiSession>();
   for (const row of rows) byKey.set(row.key, row);
@@ -250,7 +269,7 @@ function createRenderScheduler(render: () => void): { schedule: () => void; canc
 function buildCard(host: ControlUiHost, s: ControlUiSession, rank: number): HTMLElement {
   const card = document.createElement("article");
   card.className = `st-card rank${Math.min(rank, 5)}`;
-  if (isActive(s)) card.classList.add("st-active");
+  if (isBusy(s)) card.classList.add("st-active");
   if (s.key === host.sessions.selectedKey) card.classList.add("st-selected");
   if (state.pins.has(s.key)) card.classList.add("st-pinned");
 
@@ -258,7 +277,7 @@ function buildCard(host: ControlUiHost, s: ControlUiSession, rank: number): HTML
   head.className = "st-card-head";
   const dot = document.createElement("span");
   dot.className = "st-dot";
-  dot.title = isActive(s) ? "运行中" : "空闲";
+  dot.title = isBusy(s) ? (isActive(s) ? "运行中" : "子代理执行中") : "空闲";
   const title = document.createElement("span");
   title.className = "st-title";
   title.textContent = sessionTitle(s);
@@ -625,11 +644,11 @@ function mountSessionWall(
         }
         const slim = share < 0.13;
         p.pane.classList.toggle("slim", slim);
-        p.pane.classList.toggle("running", isActive(s));
+        p.pane.classList.toggle("running", isBusy(s));
         const focused = s.key === selectedKey || wallFocusKey === s.key;
         p.pane.classList.toggle("focused", focused);
 
-        const sig = `${focused ? "F" : ""}${isActive(s) ? "W" : ""}${Math.round(share * 100)}`;
+        const sig = `${focused ? "F" : ""}${isBusy(s) ? (isActive(s) ? "W" : "S") : ""}${Math.round(share * 100)}`;
         if (p.lastBadgeSig !== sig) {
           p.lastBadgeSig = sig;
           p.badgesEl.textContent = "";
@@ -639,10 +658,10 @@ function mountSessionWall(
             b.textContent = "聚焦";
             p.badgesEl.append(b);
           }
-          if (isActive(s)) {
+          if (isBusy(s)) {
             const b = document.createElement("span");
-            b.className = "st-pane-badge work";
-            b.textContent = "工作中";
+            b.className = isActive(s) ? "st-pane-badge work" : "st-pane-badge waitsub";
+            b.textContent = isActive(s) ? "工作中" : "子代理执行中";
             p.badgesEl.append(b);
           }
           const pc = document.createElement("span");
@@ -727,7 +746,7 @@ function mountHud(
     ranked.forEach((s, i) => {
       const li = document.createElement("li");
       li.className = "st-hud-item";
-      if (isActive(s)) li.classList.add("st-active");
+      if (isBusy(s)) li.classList.add("st-active");
       if (s.key === host.sessions.selectedKey) li.classList.add("st-selected");
       if (s.key === dockKey) li.classList.add("st-docked");
 
@@ -1019,14 +1038,17 @@ const MASK_CSS = [
   ".st-pmask[data-state=\"reply\"]{--st-mask-bg:#332a14;--st-mask-bg2:#2c2410}",
   ".st-pmask[data-state=\"waityou\"]{--st-mask-bg:#2f2713;--st-mask-bg2:#292210}",
   ".st-pmask[data-state=\"err\"]{--st-mask-bg:#361d1d;--st-mask-bg2:#2e1818}",
+  ".st-pmask[data-state=\"waitsub\"]{--st-mask-bg:#122b2e;--st-mask-bg2:#0e2326}",
   /* 五态底色（浅色主题：宿主 data-theme-mode=light） */
   "[data-theme-mode=\"light\"] .st-pmask{--st-mask-bg:#e9ebef;--st-mask-bg2:#e2e5ea}[data-theme-mode=\"light\"] .st-pmask[data-state=\"work\"]{--st-mask-bg:#dfefe2;--st-mask-bg2:#d5e9d9}[data-theme-mode=\"light\"] .st-pmask[data-state=\"reply\"]{--st-mask-bg:#f8ead0;--st-mask-bg2:#f4e2c0}[data-theme-mode=\"light\"] .st-pmask[data-state=\"waityou\"]{--st-mask-bg:#f7e9cf;--st-mask-bg2:#f3e1bd}[data-theme-mode=\"light\"] .st-pmask[data-state=\"err\"]{--st-mask-bg:#f8e4e4;--st-mask-bg2:#f4d9d9}",
+  "[data-theme-mode=\"light\"] .st-pmask[data-state=\"waitsub\"]{--st-mask-bg:#d8ebe7;--st-mask-bg2:#cde5e0}",
   /* P1 通知卡：状态色左边条（::before 相对 pmask 定位） */
   ".st-pmask::before{content:\"\";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--st-side,#5c636e)}",
   ".st-pmask[data-state=\"work\"]{--st-side:#4caf50}",
   ".st-pmask[data-state=\"reply\"]{--st-side:#4f8cff}",
   ".st-pmask[data-state=\"waityou\"]{--st-side:#ffb74d}",
   ".st-pmask[data-state=\"err\"]{--st-side:#ef5350}",
+  ".st-pmask[data-state=\"waitsub\"]{--st-side:#26a69a}",
   /* hover 退霜：整板透明度降低露出窗格原内容 */
   ".st-pmask.st-hover{opacity:.28;transition-delay:0ms}",
   ".st-pmask{transition:opacity 220ms cubic-bezier(.22,.8,.3,1)}",
@@ -1038,6 +1060,7 @@ const MASK_CSS = [
   ".st-pmask[data-state=\"work\"] .st-pm-dot{background:#4caf50;box-shadow:0 0 6px #4caf50}",
   ".st-pmask[data-state=\"err\"] .st-pm-dot{background:#ef5350}",
   ".st-pmask[data-state=\"waityou\"] .st-pm-dot{background:#ffb74d}",
+  ".st-pmask[data-state=\"waitsub\"] .st-pm-dot{background:#26a69a;box-shadow:0 0 6px #26a69a}",
   ".st-pm-name{flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--chat-text,var(--text,#e4e6ea));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
   ".st-pm-time{flex:none;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 48%,transparent);font-variant-numeric:tabular-nums}",
   /* 中央热力区：大状态字 + 份额大数字 + 进度条 */
@@ -1112,7 +1135,7 @@ function matchSessionByTitle(host: ControlUiHost, title: string): ControlUiSessi
 }
 
 type MaskView = {
-  key: "work" | "reply" | "err" | "waityou" | "idle";
+  key: "work" | "waitsub" | "reply" | "err" | "waityou" | "idle";
   label: string;
   badgeCls: string;
   meta: string;
@@ -1140,10 +1163,12 @@ const NTITLES: Record<MaskView["key"], string> = {
   waityou: "AI 等你下一步指示",
   err: "任务执行失败",
   work: "正在执行任务",
+  waitsub: "等待子智能体返回",
   idle: "空闲会话",
 };
 
-function maskStateOf(s: ControlUiSession | null, paneWidth: number, area: number): MaskView {
+/** 导出供准入测试（tests/session-state.test.ts）直接驱动状态互斥链 */
+export function maskStateOf(s: ControlUiSession | null, paneWidth: number, area: number, subCount = 0): MaskView {
   // 密度档位按窗格「宽度」判定（窄而高的窗格也要用完整布局填满高度，2026-12-05 蒙版空白修复）
   const tier: 0 | 1 | 2 = paneWidth < 220 ? 0 : paneWidth < 316 ? 1 : 2;
   const now = Date.now();
@@ -1174,6 +1199,14 @@ function maskStateOf(s: ControlUiSession | null, paneWidth: number, area: number
       ntitle: NTITLES.work, body, actionHint: "点击插队查看 →", ...base };
   }
   runStartAt.delete(s.key);
+  /* waitsub（REQ-20261207-waitsub）：子代理在场=外勤中，优先于 reply/waityou/idle（未读经 nmeta 展示不丢失） */
+  if (subCount > 0) {
+    const durMin = Math.min(waitMin, DUR_CAPS.WAIT);
+    return { key: "waitsub", label: "子代理执行中", badgeCls: "waitsub",
+      meta: subCount + " 个子智能体执行中 · " + when, lastUser, preview, unread,
+      durMin, durCapLabel: "已等", ratio: durMin / DUR_CAPS.WAIT, level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
+      ntitle: NTITLES.waitsub, body: subCount + " 个子智能体执行中" + (preview ? " · " + clipText(preview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : ""), actionHint: "点击查看进度 →", ...base };
+  }
   if (unread) {
     const durMin = Math.min(waitMin, DUR_CAPS.WAIT);
     return { key: "reply", label: "有新回复", badgeCls: "reply", meta: when + " 到达，点击查看", lastUser, preview, unread,
@@ -1226,6 +1259,7 @@ function fmtDur(m: number): string {
 function maskTick(host: ControlUiHost): void {
   const layer = maskRuntime.layer;
   if (!layer) return;
+  refreshSubBusy(host); // REQ-20261207-waitsub：蒙版判定前重算（每 500ms 全量，无残留）
   const seen = new Set<HTMLElement>();
   const slots = spatialSlots(host); // REQ-20261207：每轮 tick 算一次空间编号（500ms 跟随布局变化）
   for (const el of findChatPanes()) {
@@ -1263,7 +1297,7 @@ function maskTick(host: ControlUiHost): void {
       mp = { el, mask, sig: "" };
       maskRuntime.panes.set(el, mp);
     }
-    const st = maskStateOf(s, paneWidth, area);
+    const st = maskStateOf(s, paneWidth, area, s ? subActiveCount.get(s.key) ?? 0 : 0);
     const lastMin = Math.round((s?.lastActivityAt ?? 0) / 60000);
     const sIdx = slots.findIndex((x) => x.el === el); // REQ-20261207：空间编号（列优先，左上=1）
     const hotkey = sIdx >= 0 && sIdx < 9 ? "Ctrl+Alt+" + (sIdx + 1) : "";
@@ -1314,7 +1348,7 @@ function cellScoreOf(el: HTMLElement, host: ControlUiHost): number {
   let v = 1;
   if (s) {
     const now = Date.now();
-    if (isActive(s)) v += 100;
+    if (isBusy(s)) v += 100;
     if (s.key === host.sessions.selectedKey) v += 150; // 当前会话窗格显著加大（2026-12-05 优化：80→150）
     if (state.pins.has(s.key)) v += 60;
     if (state.typingKey === s.key && now - state.typingAt < 120_000) v += 40;
@@ -1328,7 +1362,7 @@ function cellWeightOf(el: HTMLElement, host: ControlUiHost): number {
   if (!s) return 1;
   const focused = el.classList.contains("chat-split-view__cell--active") || s.key === host.sessions.selectedKey;
   if (focused) return 120;
-  if (isActive(s)) return 100;
+  if (isBusy(s)) return 100;
   if (s.unread === true) return 40;
   return 1; // 空闲/等你输入：压条（F4 激进语义，weight≈0）
 }
@@ -1339,6 +1373,7 @@ function balanceTick(host: ControlUiHost): void {
     return;
   }
   for (const v of document.querySelectorAll<HTMLElement>(".chat-split-view")) v.classList.add("st-balance-on");
+  refreshSubBusy(host); // REQ-20261207-waitsub：调衡权重前重算
   const colEls = [...document.querySelectorAll<HTMLElement>(".chat-split-view__column")];
   if (!colEls.length) return;
   const vh = window.innerHeight || 720;
@@ -1350,7 +1385,7 @@ function balanceTick(host: ControlUiHost): void {
     cells.forEach((cell, j) => {
       const s = matchSessionByTitle(host, paneSessionTitle(cell));
       const focused = cell.classList.contains("chat-split-view__cell--active") || s?.key === host.sessions.selectedKey;
-      const working = s ? isActive(s) : false;
+      const working = s ? isBusy(s) : false;
       // CSS 变量注入（BUG2 根治）：宿主 SolidJS 重渲染只重写自己的内联 style，自定义属性不被管理——切换后调衡不再被打回
       cell.style.setProperty("--st-grow", String(Math.max(1, Math.round(shares[j] * 1000))));
       cell.style.setProperty("--st-minh", focused ? "200px" : working || s?.unread === true ? "88px" : "52px");

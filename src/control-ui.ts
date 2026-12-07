@@ -905,10 +905,18 @@ function mountSplitLayoutManager(scope: HTMLElement, host?: ControlUiHost): { di
   function schedule() {
     if (queued || tripped) return;
     queued = true;
+    // rAF 前台帧同步写宽；后台 tab / rAF 节流场景（快捷键切换时页面可能在后台）
+    // rAF 永不执行 → 80ms 兜底强制消费，保证程序化聚焦（hotkey/openMain）也触发列宽跟随
     rafId = requestAnimationFrame(() => {
       queued = false;
       apply();
     });
+    setTimeout(() => {
+      if (!queued) return;
+      cancelAnimationFrame(rafId);
+      queued = false;
+      apply();
+    }, 80);
   }
 
   const onMouseDown = (e: MouseEvent) => {

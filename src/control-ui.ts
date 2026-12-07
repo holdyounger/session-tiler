@@ -1322,7 +1322,7 @@ function maskTick(host: ControlUiHost): void {
       maskRuntime.panes.delete(el);
     }
   }
-  balanceTick(host);
+  // balanceTick 已解耦至独立 balance-layer（蒙版关闭时调衡不再死链）
 }
 
 /* ---- 格级自动调衡（零和 flex-grow，位置冻结）----
@@ -1367,7 +1367,8 @@ function cellWeightOf(el: HTMLElement, host: ControlUiHost): number {
   return 1; // 空闲/等你输入：压条（F4 激进语义，weight≈0）
 }
 
-function balanceTick(host: ControlUiHost): void {
+/** 格级调衡 tick（export 供集成测试：快捷键切换后目标面板跟随放大） */
+export function balanceTick(host: ControlUiHost): void {
   if (!loadJson<BalancePrefs>(BAL_KEY, { enabled: true }).enabled) {
     for (const v of document.querySelectorAll<HTMLElement>(".chat-split-view")) v.classList.remove("st-balance-on");
     return;
@@ -1443,6 +1444,20 @@ function startLayoutAnimCss(): (() => void) | null {
   return () => styleEl.remove();
 }
 
+/* ---- 格级调衡独立层（REQ-20261207 修复：原寄生在 maskTick 末尾，蒙版关闭时 if(!layer) return 导致调衡整条死链）---- */
+function startBalanceLayer(host: ControlUiHost): () => void {
+  const tick = () => {
+    try {
+      balanceTick(host);
+    } catch {
+      /* 宿主 DOM 变化窗口期静默，下一轮恢复 */
+    }
+  };
+  const timer = window.setInterval(tick, 500);
+  tick();
+  return () => window.clearInterval(timer);
+}
+
 function startMaskLayer(host: ControlUiHost): () => void {
   const prefs = loadJson<MaskPrefs>(MASK_KEY, { enabled: true });
   if (!prefs.enabled || maskRuntime.styleEl) return () => {};
@@ -1465,6 +1480,7 @@ function startMaskLayer(host: ControlUiHost): () => void {
   };
   maskRuntime.tickTimer = window.setInterval(tick, 500);
   tick();
+  void balanceTick; // 调衡已解耦至独立层（balance-layer），此处不再重复驱动
   // hover 退霜：蒙版与窗格无 DOM 关系，用 elementFromPoint 反查（节流 80ms）
   let lastMove = 0;
   const onMove = (e: MouseEvent) => {
@@ -1577,8 +1593,10 @@ export default defineControlUiPlugin({
       }),
     );
 
-    // 非活动窗格蒙版 + 格级调衡（布局无关叠加层）
+    // 非活动窗格蒙版（布局无关叠加层）
     const disposeMask = safeRegister("mask-layer", () => startMaskLayer(host)) ?? (() => {});
+    // 格级调衡（独立于蒙版：maskTick 寄生时蒙版关闭会导致调衡死链，REQ-20261207 修复）
+    const disposeBalance = safeRegister("balance-layer", () => startBalanceLayer(host)) ?? (() => {});
 
     // 布局动画（REQ-20261207）：柔和 320ms flex-grow 过渡 + 变化微呼吸（outline 反馈）
     safeRegister("layout-anim", () => startLayoutAnimCss()) ?? (() => {});
@@ -1621,7 +1639,7 @@ export default defineControlUiPlugin({
 
     return () => {
       selectorStopped = true;
-      const all = [disposeLayout, disposeHotkey, disposeAction, disposeMask, disposeWorkspace, disposeQueuePanel, disposePage, disposeNav];
+      const all = [disposeLayout, disposeHotkey, disposeAction, disposeMask, disposeBalance, disposeWorkspace, disposeQueuePanel, disposePage, disposeNav];
       for (let i = all.length - 1; i >= 0; i--) {
         try {
           all[i]?.();

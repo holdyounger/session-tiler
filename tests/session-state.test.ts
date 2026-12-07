@@ -7,9 +7,9 @@
  * （parentSessionKey ∪ childSessions 双向互证，fork 边不传递，记忆化 DFS 防环）。
  * 文案第二轮：reply/waityou/waitsub 标题带 Agent 名（不再写死「AI」）。
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { activeDescendants, isBusyRow, type SubBusyRow } from "../src/session-state";
-import { maskStateOf } from "../src/control-ui";
+import { maskStateOf, fmtDur, suppressNonPrimaryPanePointer } from "../src/control-ui";
 
 function sub(over: Partial<SubBusyRow> = {}): SubBusyRow {
   return { key: "c1", ...over };
@@ -168,11 +168,11 @@ describe("maskStateOf · waitsub 状态（err > work > waitsub > reply > waityou
     ).toBe("waityou");
   });
 
-  it("m8: 元数据带子任务计数，时长口径『已等』且按 WAIT 上限封顶", () => {
-    const st = maskStateOf(parentSession(), W, A, 3);
+  it("m8: 元数据带子任务计数，时长口径『已等』显示真实时长（BUG1 修复：cap 只封热度不封文本）", () => {
+    const st = maskStateOf(parentSession({ lastActivityAt: Date.now() - 2 * 3_600_000 }), W, A, 3);
     expect(st.meta).toContain("3 个子任务执行中");
     expect(st.durCapLabel).toBe("已等");
-    expect(st.durMin).toBeLessThanOrEqual(30);
+    expect(st.durMin).toBeGreaterThan(110); // ≈120 分，不再钳到 30
   });
 
   it("m9(红灯·小M 13:08): waityou 标题去掉 Agent 名前缀，直接短语化且不含「AI」", () => {
@@ -206,5 +206,75 @@ describe("maskStateOf · waitsub 状态（err > work > waitsub > reply > waityou
     expect(st.key).toBe("waitsub");
     expect(st.ntitle).toBe("子任务执行中");
     expect(st.body).toContain("2 个子任务执行中");
+  });
+
+  /* ---- BUG 修复红灯（2026-12-07 小M 报障）----
+     BUG1：蒙版时长文本被 DUR_CAPS 钳制——40 小时前回复显示「已等 30 分」。
+     语义拍板：cap 只用于热度比例（ratio 饱和），文本显示真实时长。 */
+  it("b1(红灯·BUG1): waityou 40 小时等待 durMin≈2400 不封顶 30，热度 ratio 饱和为 1", () => {
+    const st = maskStateOf(
+      parentSession({
+        lastActivityAt: Date.now() - 40 * 3_600_000,
+        lastAssistantMessage: { text: "已完成", timestamp: Date.now() - 40 * 3_600_000 },
+      }),
+      W,
+      A,
+      0,
+    );
+    expect(st.key).toBe("waityou");
+    expect(st.durMin).toBeGreaterThan(2390);
+    expect(st.durMin).toBeLessThan(2410);
+    expect(st.ratio).toBe(1);
+  });
+
+  it("b2(红灯·BUG1): err 4 小时前失败 durMin≈240 不封顶 60，ratio ≤ 1", () => {
+    const st = maskStateOf(parentSession({ status: "failed", lastActivityAt: Date.now() - 4 * 3_600_000 }), W, A, 0);
+    expect(st.key).toBe("err");
+    expect(st.durMin).toBeGreaterThan(230);
+    expect(st.ratio).toBeLessThanOrEqual(1);
+  });
+
+  it("b3(红灯·BUG1): idle 10 小时 durMin≈600 不封顶 480，ratio ≤ 1", () => {
+    const st = maskStateOf(parentSession({ lastActivityAt: Date.now() - 10 * 3_600_000 }), W, A, 0);
+    expect(st.key).toBe("idle");
+    expect(st.durMin).toBeGreaterThan(590);
+    expect(st.ratio).toBeLessThanOrEqual(1);
+  });
+
+  it("b4(红灯·BUG1): fmtDur 时/天档——40 时显示 1 天 16 时，3 天显示 3 天 0 时", () => {
+    expect(fmtDur(0.5)).toBe("刚刚");
+    expect(fmtDur(30)).toBe("30 分");
+    expect(fmtDur(600)).toBe("10 时 0 分");
+    expect(fmtDur(2400)).toBe("1 天 16 时");
+    expect(fmtDur(4320)).toBe("3 天 0 时");
+    expect(fmtDur(4530)).toBe("3 天 3 时");
+  });
+
+  /* BUG2：宿主 handlePaneFocus 绑 cell pointerdown 且不过滤按键，右键穿透激活窗格
+     （蒙版被摘+布局重调）。守卫：非主键 pointerdown 在 cell 内 → stopPropagation。 */
+  function fakePtr(button: number, inCell: boolean): PointerEvent {
+    return {
+      button,
+      target: inCell ? { closest: () => ({}) } : { closest: () => null },
+      stopPropagation: vi.fn(),
+    } as unknown as PointerEvent;
+  }
+
+  it("b5(红灯·BUG2): 右键在 cell 内被拦截，左键放行，cell 外不拦", () => {
+    const right = fakePtr(2, true);
+    suppressNonPrimaryPanePointer(right);
+    expect(right.stopPropagation).toHaveBeenCalledTimes(1);
+
+    const middle = fakePtr(1, true);
+    suppressNonPrimaryPanePointer(middle);
+    expect(middle.stopPropagation).toHaveBeenCalledTimes(1);
+
+    const left = fakePtr(0, true);
+    suppressNonPrimaryPanePointer(left);
+    expect(left.stopPropagation).not.toHaveBeenCalled();
+
+    const outside = fakePtr(2, false);
+    suppressNonPrimaryPanePointer(outside);
+    expect(outside.stopPropagation).not.toHaveBeenCalled();
   });
 });

@@ -1150,7 +1150,18 @@ const maskRuntime: {
   panes: Map<HTMLElement, MaskedPane>;
   hoverMask: HTMLDivElement | null;
   onMove: ((e: MouseEvent) => void) | null;
-} = { styleEl: null, layer: null, tickTimer: null, panes: new Map(), hoverMask: null, onMove: null };
+  onPtrDown: ((e: PointerEvent) => void) | null;
+} = { styleEl: null, layer: null, tickTimer: null, panes: new Map(), hoverMask: null, onMove: null, onPtrDown: null };
+
+/* BUG2（2026-12-07 小M 报障）：宿主 handlePaneFocus 绑 cell pointerdown 且不过滤鼠标按键，
+   右键穿透会把非激活窗格置为 active → 蒙版被摘 + 布局重调。非主键（右/中键）在 capture
+   阶段拦截（宿主监听在 cell 自身，target 阶段拦不住）；仅 stopPropagation，
+   contextmenu 独立派发，右键菜单原生行为保留。 */
+export function suppressNonPrimaryPanePointer(e: PointerEvent): void {
+  if (e.button === 0) return;
+  const t = e.target as Element | null;
+  if (t?.closest?.(".chat-split-view__cell")) e.stopPropagation();
+}
 
 function clipText(t: string, n: number): string {
   return t.length > n ? t.slice(0, n) + "…" : t;
@@ -1316,9 +1327,11 @@ export function maskStateOf(s: ControlUiSession | null, paneWidth: number, area:
   // 状态互斥：err > work > reply > waityou（有 agent 输出等你回应）> idle；徽章克制：idle/waityou 不挂语义徽章
   if (s.status === "failed") {
     runStartAt.delete(s.key);
-    const durMin = Math.min(waitMin, DUR_CAPS.ERR);
+    /* BUG1（2026-12-07 小M 报障）：DUR_CAPS 只封热度比例，文本显示真实时长——
+       40 小时前失败不再显示「已失败 60 分」 */
+    const durMin = waitMin;
     return { key: "err", label: "出错 · 点击查看", badgeCls: "err", meta: "最近一次执行失败 " + when, lastUser, preview, unread,
-      durMin, durCapLabel: "已失败", ratio: durMin / DUR_CAPS.ERR, level: durMin < DUR_CAPS.ERR * 0.4 ? "low" : durMin < DUR_CAPS.ERR * 0.75 ? "mid" : "high",
+      durMin, durCapLabel: "已失败", ratio: Math.min(durMin / DUR_CAPS.ERR, 1), level: durMin < DUR_CAPS.ERR * 0.4 ? "low" : durMin < DUR_CAPS.ERR * 0.75 ? "mid" : "high",
       ntitle: pickTitle("err", s), body: s.lastMessagePreview ? clipText(s.lastMessagePreview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : "任务执行失败", actionHint: "点击查看出错现场 →", ...base };
   }
   if (working) {
@@ -1332,25 +1345,25 @@ export function maskStateOf(s: ControlUiSession | null, paneWidth: number, area:
   runStartAt.delete(s.key);
   /* waitsub（REQ-20261207-waitsub 第三轮）：短语化无前缀；派生子树活跃=外勤中，优先于 reply/waityou/idle */
   if (subCount > 0) {
-    const durMin = Math.min(waitMin, DUR_CAPS.WAIT);
+    const durMin = waitMin; /* BUG1：真实时长不封顶（下同） */
     return { key: "waitsub", label: "子任务执行中", badgeCls: "waitsub",
       meta: subCount + " 个子任务执行中 · " + when, lastUser, preview, unread,
-      durMin, durCapLabel: "已等", ratio: durMin / DUR_CAPS.WAIT, level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
+      durMin, durCapLabel: "已等", ratio: Math.min(durMin / DUR_CAPS.WAIT, 1), level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
       ntitle: pickTitle("waitsub", s), body: subCount + " 个子任务执行中" + (preview ? " · " + clipText(preview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : ""), actionHint: "点击查看进度 →", ...base };
   }
   if (unread) {
-    const durMin = Math.min(waitMin, DUR_CAPS.WAIT);
+    const durMin = waitMin; /* BUG1：真实时长不封顶 */
     return { key: "reply", label: "有新回复", badgeCls: "reply", meta: when + " 到达，点击查看", lastUser, preview, unread,
-      durMin, durCapLabel: "已等", ratio: durMin / DUR_CAPS.WAIT, level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
+      durMin, durCapLabel: "已等", ratio: Math.min(durMin / DUR_CAPS.WAIT, 1), level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
       ntitle: pickTitle("reply", s), body: preview || "（无摘要）", actionHint: "点击查看回复 →", ...base };
   }
   if (preview) {
-    const durMin = Math.min(waitMin, DUR_CAPS.WAIT);
+    const durMin = waitMin; /* BUG1：真实时长不封顶 */
     return { key: "waityou", label: "等你输入", badgeCls: "waityou", meta: "等了 " + when, lastUser, preview, unread: false,
-      durMin, durCapLabel: "已等", ratio: durMin / DUR_CAPS.WAIT, level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
+      durMin, durCapLabel: "已等", ratio: Math.min(durMin / DUR_CAPS.WAIT, 1), level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
       ntitle: pickTitle("waityou", s), body: preview, actionHint: "", ...base };
   }
-  const durMin = Math.min(waitMin, DUR_CAPS.IDLE);
+  const durMin = waitMin; /* BUG1：真实时长不封顶 */
   return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲 " + when, lastUser: "", preview: "", unread: false,
     durMin, durCapLabel: "闲置", ratio: Math.min(durMin / DUR_CAPS.IDLE, 1), level: "neutral",
     ntitle: pickTitle("idle", s), body: "", actionHint: "", ...base };
@@ -1392,10 +1405,12 @@ function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, pa
 }
 
 /** 时长格式化（P1 通知卡元数据行） */
-function fmtDur(m: number): string {
+/** 时长格式化（P1 通知卡元数据行）；BUG1（2026-12-07）：补天档，真实时长不再被 cap 掩盖 */
+export function fmtDur(m: number): string {
   if (m < 1) return "刚刚";
   if (m < 60) return Math.round(m) + " 分";
-  return Math.floor(m / 60) + " 时 " + Math.round(m % 60) + " 分";
+  if (m < 1440) return Math.floor(m / 60) + " 时 " + Math.round(m % 60) + " 分";
+  return Math.floor(m / 1440) + " 天 " + Math.floor((m % 1440) / 60) + " 时";
 }
 
 function maskTick(host: ControlUiHost): void {
@@ -1693,9 +1708,13 @@ function startMaskLayer(host: ControlUiHost): () => void {
   };
   document.addEventListener("mousemove", onMove, { passive: true });
   maskRuntime.onMove = onMove;
+  document.addEventListener("pointerdown", suppressNonPrimaryPanePointer, { capture: true });
+  maskRuntime.onPtrDown = suppressNonPrimaryPanePointer;
   return () => {
     if (maskRuntime.onMove) document.removeEventListener("mousemove", maskRuntime.onMove);
     maskRuntime.onMove = null;
+    if (maskRuntime.onPtrDown) document.removeEventListener("pointerdown", maskRuntime.onPtrDown, { capture: true });
+    maskRuntime.onPtrDown = null;
     maskRuntime.hoverMask = null;
     if (maskRuntime.tickTimer != null) window.clearInterval(maskRuntime.tickTimer);
     maskRuntime.tickTimer = null;

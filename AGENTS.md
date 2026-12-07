@@ -38,12 +38,18 @@ node tests/run-all.mjs                        # 实验室回归 harness（worksp
   4. `openclaw plugins validate --json` valid=true
   5. 变更涉及评分/布局语义时：跑 workspace QA 目录 `suite-r1.mjs`（缺陷回归基线）
 
-## Demo 引擎同源纪律（2026-12-07）
+## Demo 引擎同源标准（Demo SSOT · 2026-12-07 定稿 · 机械守卫：tests/demo-ssot.test.ts）
 
-- **Docs demo 禁止内联复刻引擎逻辑**——评分/零和分配/最小档/蒙版状态机一律引 `Docs/_engine/engine.js`（`window.STEngine`），历史快照式内联副本是漂移根源（12-07 曾查出 demo 演示已退役的 γ 分配与 88/52 旧档）
-- 改引擎后跑 `npm run build:demo`（esbuild → `Docs/_engine/engine.js`，入库产物），所有接入 demo 自动跟随最新版本（单一事实源 `src/engine.ts`）
-- demo 本地只保留：场景编排、模拟数据、demo 特有设计语义（如面积档 maskState）
-- 接法：`<script src="./_engine/engine.js"></script>` → `const { scoreCell, allocateMin, minHeightOf } = window.STEngine`
+> **适用范围：本仓库一切 session/agent** 创建或修改 `Docs/` 下 demo 页面时强制执行。本节即标准本体；守卫测试是它的执行面——门禁 vitest 自动拦截违例，不依赖自觉。
+>
+> **技术底座**：引擎唯一真身 `src/engine.ts`（scoreSession/scoreCell/recencyScore/allocateMin/minHeightOf/shrinkMins/maskStateOf/spatialOrder…）→ `npm run build:demo` → `Docs/_engine/engine.js`（IIFE，`window.STEngine`，入库产物）。引擎演进后重跑 build:demo，所有接入 demo 自动跟随最新版本——不需要也不允许逐个手迁。
+
+1. **禁令**：demo 禁止内联复刻引擎逻辑（评分/零和分配/最小档/蒙版状态机/空间排序）。历史教训：内联快照演示已退役语义（γ 均权分配、88/52 旧档、聚焦 80 权重），引擎演进后全员漂移。
+2. **创建基准**：新建 demo 一律以最新 `Docs/_engine/engine.js` 为基准：`<script src="./_engine/engine.js"></script>` + `const { scoreCell, allocateMin, minHeightOf, maskStateOf, spatialOrder } = window.STEngine`；**禁止从其他 demo 拷贝引擎段落**（要抄就抄引法，不抄实现）。
+3. **demo 本地只允许**：场景编排、模拟数据、mock 状态判定（hasDataOf/isImportant 类）、demo 特有设计语义（如面积档 maskState）——设计语义建议文件头注明定位。
+4. **更新义务**：改动 `src/engine.ts` 或生产引擎语义，同分支必须重跑 `npm run build:demo` 并提交新 `engine.js`（与 dist 同为构建产物）。
+5. **豁免**：需刻意展示旧引擎对照的设计文档，文件头加 `<!-- ssot-exempt: <理由> -->`，守卫放行。
+6. **存量迁移（棘轮）**：未迁移 demo 登记 `tests/demo-ssot.whitelist.json`（附理由）；**触碰即迁**（改该文件时必须同步迁移并移出白名单）；白名单只减不增——新建 demo 不许入名单。
 
 ## 测试要求
 

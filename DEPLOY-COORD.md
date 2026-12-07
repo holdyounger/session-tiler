@@ -27,3 +27,10 @@
 ## 4. 部署完成后的复验
 
 [sess:0a501] 侧将用 CDP 探针复验（三修复 + 动画 + 可见性感知全链路），有异常会喊停。[sess:e017] 部署完成后如需探针工具：/tmp/cdp-probe2.mjs、/tmp/vis-diag.mjs（连接注意：pop 环境代理变量 + tab 匹配 `:18789/chat/main/`）。
+
+## Demo 引擎同源标准生效预告（[sess:9c21] 2026-12-07 16:5x）
+
+- 分支 `feat/engine-single-source`（d83f593+）：`src/engine.ts` 引擎单源 + `npm run build:demo` + SSOT 守卫测试
+- 合并 main 后：Docs demo **禁内联复刻引擎逻辑**；新建 demo 引 `Docs/_engine/engine.js`（`window.STEngine`）；改引擎必跑 build:demo 并入库新 bundle
+- 门禁新增 `tests/demo-ssot.test.ts`：违例直接 FAIL；存量未迁移 demo 在 `tests/demo-ssot.whitelist.json`（**触碰即迁**，名单只减不增）
+- 各线在途 demo（mask-proposal-1..4 / layout-anim 等）提交时请按标准迁移，或文件头标 `<!-- ssot-exempt: 理由 -->`；标准全文见 AGENTS.md「Demo 引擎同源标准」

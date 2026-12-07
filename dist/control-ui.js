@@ -1240,7 +1240,7 @@ function maskTick(host) {
             maskRuntime.panes.delete(el);
         }
     }
-    balanceTick(host);
+    // balanceTick 已解耦至独立 balance-layer（蒙版关闭时调衡不再死链）
 }
 const BAL_KEY = "session-tiler.balance.v1";
 /* 旧 allocateBal（γ=0.45 均权幂分配）已退役（REQ-20261207 v2）：格级/列级均改用聚焦抢占 allocateMin。 */
@@ -1299,7 +1299,8 @@ function allocateMin(values, minRatios, importances) {
     }
     return mins.map((m, i) => m + (pool * ws[i]) / wsum);
 }
-function balanceTick(host) {
+/** 格级调衡 tick（export 供集成测试：快捷键切换后目标面板跟随放大） */
+export function balanceTick(host) {
     if (!loadJson(BAL_KEY, { enabled: true }).enabled) {
         for (const v of document.querySelectorAll(".chat-split-view"))
             v.classList.remove("st-balance-on");
@@ -1375,6 +1376,7 @@ function startHotkeyLayer(host) {
     document.addEventListener("keydown", onKeyDown, { capture: true });
     return () => document.removeEventListener("keydown", onKeyDown, { capture: true });
 }
+<<<<<<< HEAD
 function startLayoutAnimCss() {
     if (document.getElementById("st-layout-anim-css"))
         return null;
@@ -1383,6 +1385,21 @@ function startLayoutAnimCss() {
     styleEl.textContent = LAYOUT_ANIM_CSS;
     document.head.append(styleEl);
     return () => styleEl.remove();
+=======
+/* ---- 格级调衡独立层（REQ-20261207 修复：原寄生在 maskTick 末尾，蒙版关闭时 if(!layer) return 导致调衡整条死链）---- */
+function startBalanceLayer(host) {
+    const tick = () => {
+        try {
+            balanceTick(host);
+        }
+        catch {
+            /* 宿主 DOM 变化窗口期静默，下一轮恢复 */
+        }
+    };
+    const timer = window.setInterval(tick, 500);
+    tick();
+    return () => window.clearInterval(timer);
+>>>>>>> 9f02b8a (fix(balance): decouple balanceTick from mask layer (REQ-20261207 follow-up))
 }
 function startMaskLayer(host) {
     const prefs = loadJson(MASK_KEY, { enabled: true });
@@ -1408,6 +1425,7 @@ function startMaskLayer(host) {
     };
     maskRuntime.tickTimer = window.setInterval(tick, 500);
     tick();
+    void balanceTick; // 调衡已解耦至独立层（balance-layer），此处不再重复驱动
     // hover 退霜：蒙版与窗格无 DOM 关系，用 elementFromPoint 反查（节流 80ms）
     let lastMove = 0;
     const onMove = (e) => {
@@ -1508,11 +1526,17 @@ export default defineControlUiPlugin({
             label: "平铺工作区",
             mount: mountWorkspaceManaged,
         }));
-        // 非活动窗格蒙版 + 格级调衡（布局无关叠加层）
+        // 非活动窗格蒙版（布局无关叠加层）
         const disposeMask = safeRegister("mask-layer", () => startMaskLayer(host)) ?? (() => { });
+<<<<<<< HEAD
         // 布局动画（REQ-20261207）：柔和 320ms flex-grow 过渡 + 变化微呼吸（outline 反馈）
         safeRegister("layout-anim", () => startLayoutAnimCss()) ?? (() => { });
         // 窗格快捷键（Ctrl+Alt+1..9 队列排名聚焦，REQ-20261206）
+=======
+        // 格级调衡（独立于蒙版：maskTick 寄生时蒙版关闭会导致调衡死链，REQ-20261207 修复）
+        const disposeBalance = safeRegister("balance-layer", () => startBalanceLayer(host)) ?? (() => { });
+        // 窗格快捷键（Ctrl+Alt+1..9 空间坐标聚焦，REQ-20261207）
+>>>>>>> 9f02b8a (fix(balance): decouple balanceTick from mask layer (REQ-20261207 follow-up))
         const disposeHotkey = safeRegister("hotkey-layer", () => startHotkeyLayer(host)) ?? (() => { });
         // 会话右键动作：直接进副屏
         const disposeAction = safeRegister("action", () => host.ui.registerAction({
@@ -1548,7 +1572,7 @@ export default defineControlUiPlugin({
         queueMicrotask(() => enableReplacements());
         return () => {
             selectorStopped = true;
-            const all = [disposeLayout, disposeHotkey, disposeAction, disposeMask, disposeWorkspace, disposeQueuePanel, disposePage, disposeNav];
+            const all = [disposeLayout, disposeHotkey, disposeAction, disposeMask, disposeBalance, disposeWorkspace, disposeQueuePanel, disposePage, disposeNav];
             for (let i = all.length - 1; i >= 0; i--) {
                 try {
                     all[i]?.();

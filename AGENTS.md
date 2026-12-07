@@ -50,6 +50,16 @@ node tests/run-all.mjs                        # 实验室回归 harness（worksp
 4. **更新义务**：改动 `src/engine.ts` 或生产引擎语义，同分支必须重跑 `npm run build:demo` 并提交新 `engine.js`（与 dist 同为构建产物）。
 5. **豁免**：需刻意展示旧引擎对照的设计文档，文件头加 `<!-- ssot-exempt: <理由> -->`，守卫放行。
 6. **存量迁移（棘轮）**：未迁移 demo 登记 `tests/demo-ssot.whitelist.json`（附理由）；**触碰即迁**（改该文件时必须同步迁移并移出白名单）；白名单只减不增——新建 demo 不许入名单。
+7. **预览服务器**：`python3 Docs/tools/serve-docs.py --port 4173 --bind 0.0.0.0 --directory Docs`（显式 UTF-8 charset）；禁用裸 `python -m http.server`——它对 .md 返回无 charset 的 text/markdown，浏览器回退 GBK 直接乱码（2026-12-07 小M 报障根因）。
+
+## Demo 版本留存纪律（2026-12-07 小M 指示）
+
+> **需求 demo 迭代时，旧版本不得原地覆盖丢失**——版本演进要可见、可回看、可对比。
+
+- **默认形态**：同一页面用**大的 DIV 区块**按版本分区并存（每区块自带醒目版本横幅 V1/V2 + 一句口径说明，各自独立状态与控件，id 加前缀防冲突）
+- **兑底形态**：同页 DIV 区分不可行时（全局状态冲突/体积过大）→ 拆**独立 HTML 文件**，两版互相加**双链**（V1 页头尾链到 V2，V2 链回 V1，互跳可达）
+- 区块/文件头注明版本日期与口径差异要点，方便对照验收
+- 适用所有需求 demo 的后续迭代；非 demo 的交付文档版本管理不在此列
 
 ## 测试要求
 

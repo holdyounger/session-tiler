@@ -7,7 +7,7 @@ import {
 } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder, type HotkeyDeps, type HotkeySlot } from "./hotkey.js";
 import { activeDescendants, isBusyRow, type SubBusyRow } from "./session-state.js";
-import { ICON_CSS, LIST_BADGE_CSS, MASK_HEAD_HTML, identOf, renderIcon, startListBadgeLayer, type ListBadgeRuntime } from "./session-icon.js";
+import { ICON_CSS, MASK_HEAD_HTML, identOf, renderIcon, startListBadgeLayer, type ListBadgeRuntime } from "./session-icon.js";
 import { assignByTitles, matchRowsByTitle, sessionTitle, type PaneAssign, type PaneBind } from "./pane-match.js";
 import "./control-ui.css";
 
@@ -1449,7 +1449,7 @@ function maskTick(host: ControlUiHost): void {
       layer.append(mask);
       mp = { el, mask, sig: "", icoEl: mask.querySelector<HTMLElement>(".st-pm-ico")!, lastIconSig: "" };
       maskRuntime.panes.set(el, mp);
-      // 建格渲染由本 tick 下方无条件 renderIcon(seq) 承担（同一调用内，免双写）
+      // 建格渲染由本 tick 下方无条件调用承担（同一调用内，免双写）
     }
     const r = el.getBoundingClientRect();
     const st = maskStateOf(s, paneWidth, area, s ? subActiveCount.get(s.key) ?? 0 : 0, r.height);

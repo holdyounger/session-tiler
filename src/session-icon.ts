@@ -154,7 +154,8 @@ export function startListBadgeLayer(doc: Document): ListBadgeRuntime {
     raf = w && w.requestAnimationFrame ? w.requestAnimationFrame(() => decorate()) : (w as unknown as { setTimeout: (f: () => void, t: number) => number }).setTimeout(decorate, 80);
   };
   const scope = doc.querySelector(".sidebar-recent-sessions") ?? doc.body;
-  const obs = new MutationObserver(schedule);
+  const MO = (doc.defaultView as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver ?? globalThis.MutationObserver;
+  const obs = new MO(schedule);
   obs.observe(scope, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-session-key", "data-catalog-session-key"] });
   schedule(); // 首轮装饰（存量行）
   return {

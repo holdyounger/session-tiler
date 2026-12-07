@@ -1,6 +1,5 @@
 import { defineControlUiPlugin, } from "openclaw/plugin-sdk/control-ui";
-import { handleHotkey, spatialOrder } from "./hotkey.js";
-import { ICON_CSS, MASK_HEAD_HTML, renderIcon } from "./session-icon.js";
+import { handleHotkey } from "./hotkey.js";
 import "./control-ui.css";
 const PREFS_KEY = "session-tiler.prefs.v1";
 const PINS_KEY = "session-tiler.pins.v1";
@@ -550,7 +549,6 @@ function mountSessionWall(host, getSessions, opts) {
                 if (p.lastGrow !== grow) {
                     p.pane.style.flexGrow = String(grow);
                     p.lastGrow = grow;
-                    markJustMoved(p.pane);
                 }
                 const slim = share < 0.13;
                 p.pane.classList.toggle("slim", slim);
@@ -881,26 +879,6 @@ function mountWorkspaceManaged(container, context) {
     };
 }
 const MASK_KEY = "session-tiler.mask.v1";
-/* ============ 布局动画（REQ-20261207，小M 拍板：柔和 320ms + 变化微呼吸）============
-   unslop §9 采纳：一条 easing 曲线（与蒙版同款）；prefers-reduced-motion 禁用；
-   拖拽宽限（.st-split-dragging 规则预置，接线待 DEF-14 增强项）；呼吸 = 变化窗格 outline 微亮反馈 */
-const LAYOUT_ANIM_CSS = [
-    ".st-balance-on .chat-split-view__cell{transition:flex-grow 320ms cubic-bezier(.22,.8,.3,1)}",
-    ".st-pane{transition:flex-grow 320ms cubic-bezier(.22,.8,.3,1)}",
-    ".chat-split-view__column{transition:width 320ms cubic-bezier(.22,.8,.3,1)}",
-    ".st-split-dragging .chat-split-view__column,.st-split-dragging .chat-split-view__cell,.st-split-dragging .st-pane{transition:none}",
-    ".chat-split-view__cell.st-just-moved,.st-pane.st-just-moved{outline:1px solid transparent;outline-offset:-1px}",
-    ".chat-split-view__cell.st-just-moved,.st-pane.st-just-moved{animation:st-breathe-ring 260ms cubic-bezier(.22,.8,.3,1)}",
-    "@keyframes st-breathe-ring{from{outline-color:rgba(79,140,255,.45)}to{outline-color:transparent}}",
-    "@media (prefers-reduced-motion: reduce){.st-balance-on .chat-split-view__cell,.st-pane,.chat-split-view__column{transition:none !important}.chat-split-view__cell.st-just-moved,.st-pane.st-just-moved{animation:none !important}}",
-].join("\n");
-/** 布局变化呼吸反馈：变化的窗格 outline 微亮→消退（变化微呼吸，柔和档位伴生效果） */
-function markJustMoved(el) {
-    el.classList.remove("st-just-moved");
-    void el.offsetWidth;
-    el.classList.add("st-just-moved");
-    window.setTimeout(() => el.classList.remove("st-just-moved"), 300);
-}
 const MASK_CSS = [
     "#st-mask-layer{position:fixed;inset:0;pointer-events:none;z-index:30}",
     /* 方案 B「状态热力板」：实心热力底色随状态切换（无毛玻璃），中央大号状态+份额，底部单行消息 */
@@ -954,9 +932,6 @@ const MASK_CSS = [
     /* 徽章（保留语义徽章能力） */
     ".st-badge{font-size:10px;line-height:1.4;padding:2px 6px;border-radius:var(--radius-sm,4px);background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 8%,transparent);color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 72%,transparent);white-space:nowrap;font-variant-numeric:tabular-nums}",
     ".st-badge.work{background:color-mix(in srgb,#4caf50 16%,transparent);color:color-mix(in srgb,#4caf50 80%,var(--chat-text,var(--text,#e4e6ea)))}",
-    /* 身份 icon（方案 A：标题哈希色 + 字形 tile · session-icon-proposal v1.0）：蒙版唯一的「身份维度」锚点，
-       tier0 名称归零时仍可指认（§1 根因链）。CSS 与渲染算法在 src/session-icon.ts。 */
-    ICON_CSS,
     ".st-badge.err{background:color-mix(in srgb,#ef5350 16%,transparent);color:color-mix(in srgb,#ef5350 78%,var(--chat-text,var(--text,#e4e6ea)))}",
 ].join("\n");
 const maskRuntime = { styleEl: null, layer: null, tickTimer: null, panes: new Map(), hoverMask: null, onMove: null };
@@ -1105,7 +1080,6 @@ function maskTick(host) {
     if (!layer)
         return;
     const seen = new Set();
-    const slots = spatialSlots(host); // REQ-20261207：每轮 tick 算一次空间编号（500ms 跟随布局变化）
     for (const el of findChatPanes()) {
         seen.add(el);
         const title = paneSessionTitle(el);
@@ -1131,27 +1105,25 @@ function maskTick(host) {
             mask.className = "st-pmask";
             mask.setAttribute("aria-hidden", "true");
             mask.innerHTML =
-                MASK_HEAD_HTML +
+                '<div class="st-pm-head"><span class="st-pm-dot"></span><span class="st-pm-name"></span><span class="st-pm-hotkey"></span><span class="st-pm-time"></span></div>' +
                     '<div class="st-pm-ntitle"></div>' +
                     '<div class="st-pm-nbody"></div>' +
                     '<div class="st-pm-nmeta"></div>' +
                     '<div class="st-pm-bar"><div class="st-pm-bar-fill"></div></div>' +
                     '<div class="st-pm-naction"></div>';
             layer.append(mask);
-            mp = { el, mask, sig: "", icoEl: mask.querySelector(".st-pm-ico"), lastIconSig: "" };
+            mp = { el, mask, sig: "" };
             maskRuntime.panes.set(el, mp);
-            renderIcon(mp, s, title); // 身份 icon：建格渲染一次（§5.6）；此后仅签名变化才写
         }
         const st = maskStateOf(s, paneWidth, area);
         const lastMin = Math.round((s?.lastActivityAt ?? 0) / 60000);
-        const sIdx = slots.findIndex((x) => x.el === el); // REQ-20261207：空间编号（列优先，左上=1）
-        const hotkey = sIdx >= 0 && sIdx < 9 ? "Ctrl+Alt+" + (sIdx + 1) : "";
+        const rank = s ? rankedSessions(host).findIndex((x) => x.key === s.key) + 1 : 0;
+        const hotkey = rank >= 1 && rank <= 9 ? "Ctrl+Alt+" + rank : "";
         const sig = st.key + "|" + st.label + "|" + (s?.unread === true ? "u" : "") + "|" + lastMin + "|" + st.preview.length + "|" + hotkey + "|" + Math.round(st.durMin) + "|" + st.level + "|" + Math.round(st.ratio * 100);
         if (mp.sig !== sig) {
             mp.sig = sig;
             renderMask(mp, s, st, title, hotkey);
         }
-        renderIcon(mp, s, title); // 独立签名 hue:glyph 幂等：热路径仅字符串比对，签名不变零 DOM 写入（§5.6）
         const r = el.getBoundingClientRect();
         const compact = r.height < 110;
         mp.mask.classList.toggle("st-compact", compact);
@@ -1234,40 +1206,34 @@ function balanceTick(host) {
             // CSS 变量注入（BUG2 根治）：宿主 SolidJS 重渲染只重写自己的内联 style，自定义属性不被管理——切换后调衡不再被打回
             cell.style.setProperty("--st-grow", String(Math.max(1, Math.round(shares[j] * 1000))));
             cell.style.setProperty("--st-minh", focused ? "200px" : working || s?.unread === true ? "88px" : "52px");
-            /* 变化微呼吸：--st-grow 变化的窗格 outline 微亮（柔和档位伴生效果） */
-            const growNext = String(Math.max(1, Math.round(shares[j] * 1000)));
-            if (cell.dataset.stGrowLast !== growNext) {
-                cell.dataset.stGrowLast = growNext;
-                markJustMoved(cell);
-            }
         });
     }
 }
-/* ---- 窗格快捷键（REQ-20261206 → REQ-20261207）：Ctrl+Alt+1..9 按空间坐标聚焦窗格
-   （小M 2026-12-07 拍板「按坐标顺序排序」：左上=1、右下=N，列优先；布局不变编号永不变） */
-/** 空间槽位扫描：全部窗格按几何坐标列优先排序（编号=索引+1）；会话匹配失败的窗格不编号。 */
-function spatialSlots(host) {
-    const items = [...document.querySelectorAll(".chat-split-view__cell")].flatMap((el) => {
-        const s = matchSessionByTitle(host, paneSessionTitle(el));
-        if (!s)
-            return [];
-        const r = el.getBoundingClientRect();
-        return [{ key: s.key, el, left: r.left, top: r.top }];
-    });
-    return spatialOrder(items);
-}
+/* ---- 窗格快捷键（REQ-20261206）：Ctrl+Alt+1..9 按队列排名聚焦窗格 ---- */
 function startHotkeyLayer(host) {
     const deps = {
-        // 空间槽位现算：布局变化（split/close）自动跟随，布局不变编号不变
-        getSlot: (n) => spatialSlots(host)[n - 1] ?? null,
-        // 聚焦窗格实际实现：宿主选中态切换（sessions.open 官方语义），蒙版/调衡 tick 自动跟随呈现
-        activatePane: (el) => {
-            const s = matchSessionByTitle(host, paneSessionTitle(el));
-            if (s)
-                openMain(host, s);
-            else
-                el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        getRanked: () => rankedSessions(host).slice(0, 9),
+        getSelectedKey: () => host.sessions.selectedKey,
+        getPaneBySession: (key) => {
+            for (const cell of document.querySelectorAll(".chat-split-view__cell")) {
+                const s = matchSessionByTitle(host, paneSessionTitle(cell));
+                if (s?.key === key)
+                    return cell;
+            }
+            return null;
         },
+        // 聚焦窗格实际实现：宿主选中态切换（sessions.open 官方语义），蒙版/调衡 tick 自动跟随呈现
+        activatePane: () => { },
+        openSession: (s) => openMain(host, s),
+        document,
+    };
+    // activatePane 覆写：窗格可见时用 sessions.open 切选中；匹配失败回退 DOM 点击派发
+    deps.activatePane = (el) => {
+        const s = matchSessionByTitle(host, paneSessionTitle(el));
+        if (s)
+            openMain(host, s);
+        else
+            el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     };
     const onKeyDown = (ev) => {
         try {
@@ -1279,15 +1245,6 @@ function startHotkeyLayer(host) {
     };
     document.addEventListener("keydown", onKeyDown, { capture: true });
     return () => document.removeEventListener("keydown", onKeyDown, { capture: true });
-}
-function startLayoutAnimCss() {
-    if (document.getElementById("st-layout-anim-css"))
-        return null;
-    const styleEl = document.createElement("style");
-    styleEl.id = "st-layout-anim-css";
-    styleEl.textContent = LAYOUT_ANIM_CSS;
-    document.head.append(styleEl);
-    return () => styleEl.remove();
 }
 function startMaskLayer(host) {
     const prefs = loadJson(MASK_KEY, { enabled: true });
@@ -1415,8 +1372,6 @@ export default defineControlUiPlugin({
         }));
         // 非活动窗格蒙版 + 格级调衡（布局无关叠加层）
         const disposeMask = safeRegister("mask-layer", () => startMaskLayer(host)) ?? (() => { });
-        // 布局动画（REQ-20261207）：柔和 320ms flex-grow 过渡 + 变化微呼吸（outline 反馈）
-        safeRegister("layout-anim", () => startLayoutAnimCss()) ?? (() => { });
         // 窗格快捷键（Ctrl+Alt+1..9 队列排名聚焦，REQ-20261206）
         const disposeHotkey = safeRegister("hotkey-layer", () => startHotkeyLayer(host)) ?? (() => { });
         // 会话右键动作：直接进副屏

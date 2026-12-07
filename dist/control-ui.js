@@ -1017,13 +1017,23 @@ const MASK_CSS = [
     ".st-pmask.st-rich .st-pm-ntitle{font-size:15px}",
     ".st-pmask.st-rich .st-pm-nbody{flex:1 1 auto;max-height:none}",
     ".st-pmask.st-rich[data-state=\"idle\"] .st-pm-nmeta{font-size:11px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 60%,transparent)}",
-    /* ---- REQ-20261207 v2.1 四象限补全：窄竖条 st-richv（宽<220 高≥320）——纵向填满无空白 ---- */
-    ".st-pmask.st-richv .st-pm-head{flex-wrap:wrap;row-gap:2px}",
-    ".st-pmask.st-richv .st-pm-name{white-space:normal;word-break:break-all;font-size:12px}",
+    /* ---- REQ-20261207 v2.2 窄竖条 st-richv 排版优化（已验收 demo/richv-mask richvDeltaStyle 回写，DOM 零改动）----
+       R1 head 2×2 grid：row1=dot+time 两端对齐 / row2=icon 14px+名字 12.5px/600 两行 clamp；hairline 分隔
+       R2 正文 clamp3（≥500px xl 档放宽 5 行）R3 元数据底锚 R4 呼吸间距（head pb9/名→题10/题→正7/meta pt12）R5 hotkey/naction 维持隐藏 */
+    ".st-pmask.st-richv{padding:12px 12px 10px}",
+    ".st-pmask.st-richv .st-pm-head{display:grid;grid-template-columns:auto 1fr;column-gap:6px;row-gap:9px;align-items:start;padding:0 0 9px;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent)}",
+    ".st-pmask.st-richv .st-pm-dot{grid-row:1;grid-column:1;margin-top:3px}",
+    ".st-pmask.st-richv .st-pm-time{grid-row:1;grid-column:2;justify-self:end;font-size:10px}",
+    ".st-pmask.st-richv .st-pm-ico{grid-row:2;grid-column:1;margin-top:1px}",
+    ".st-pmask.st-richv .st-ico-glyph{height:14px;min-width:14px;font-size:9px;padding:0 3px}",
+    ".st-pmask.st-richv .st-pm-name{grid-row:2;grid-column:2;font-size:12.5px;font-weight:600;line-height:1.35;white-space:normal;word-break:normal;overflow-wrap:break-word;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}",
     ".st-pmask.st-richv .st-pm-hotkey{display:none}",
-    ".st-pmask.st-richv .st-pm-ntitle{font-size:14px}",
-    ".st-pmask.st-richv .st-pm-nbody{flex:1 1 auto;max-height:none}",
-    ".st-pmask.st-richv .st-pm-nmeta{margin-top:auto}",
+    ".st-pmask.st-richv .st-pm-ntitle{margin-top:10px;font-size:13.5px;font-weight:650;line-height:1.3;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}",
+    /* nbody 的 max-height:none 承接自 v2.1 旧段（demo delta 层未含因基线已带）：豁免 tier0 1.6em 截断，正文以 clamp3/xl clamp5 为准 */
+    ".st-pmask.st-richv .st-pm-nbody{margin-top:7px;font-size:11.5px;line-height:1.6;flex:0 0 auto;max-height:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}",
+    ".st-pmask.st-richv.st-richv-xl .st-pm-nbody{-webkit-line-clamp:5}",
+    ".st-pmask.st-richv .st-pm-nmeta{margin-top:auto;padding-top:12px;font-size:9.5px}",
+    ".st-pmask.st-richv .st-pm-bar{margin-top:8px}",
     ".st-pmask.st-richv .st-pm-naction{display:none}",
     /* ---- 扁横条 st-h（高<110 且宽≥480）——单行横排，一行装下全部关键数据 ---- */
     ".st-pmask.st-h{flex-direction:row;align-items:center;gap:10px;padding:6px 12px;justify-content:flex-start}",
@@ -1278,8 +1288,7 @@ function renderMask(mp, s, st, paneTitle, hotkey) {
     if (nmeta)
         nmeta.textContent = st.durCapLabel + " " + fmtDur(st.durMin) + (st.unread ? " · 有未读消息" : "");
     const barFill = mp.mask.querySelector(".st-pm-bar-fill");
-    /* P1B：切换安静窗（1s）内跳过强度条样式写入——每 tick 触发 width/bg 400ms 过渡是切换期过渡泛滥源之一 */
-    if (barFill && Date.now() >= switchQuietUntil) {
+    if (barFill) {
         barFill.style.width = Math.max(4, Math.round(st.ratio * 100)) + "%";
         barFill.dataset.level = st.level;
     }
@@ -1298,15 +1307,8 @@ export function fmtDur(m) {
         return Math.floor(m / 60) + " 时 " + Math.round(m % 60) + " 分";
     return Math.floor(m / 1440) + " 天 " + Math.floor((m % 1440) / 60) + " 时";
 }
-/* P1D 骨架模板：蒙版创建与几何跟随补挂共用同一 DOM 结构（renderMask/renderIcon 按 class 查询） */
-const MASK_PANE_HTML = MASK_HEAD_HTML +
-    '<div class="st-pm-user" style="display:none"></div>' +
-    '<div class="st-pm-sep" style="display:none"></div>' +
-    '<div class="st-pm-ntitle"></div>' +
-    '<div class="st-pm-nbody"></div>' +
-    '<div class="st-pm-nmeta"></div>' +
-    '<div class="st-pm-bar"><div class="st-pm-bar-fill"></div></div>' +
-    '<div class="st-pm-naction"></div>';
+/* richv 超高条阈值（demo/richv-mask richvDeltaStyle 同源）：mask 高≥500px → st-richv-xl，正文 3→5 行（proposal R2 自适应档） */
+const ST_RICHV_XL_H = 500;
 function maskTick(host) {
     const layer = maskRuntime.layer;
     if (!layer)
@@ -1323,7 +1325,6 @@ function maskTick(host) {
         seen.add(el);
         const { s } = assigned[pi];
         const title = paneSessionTitle(el);
-        const quiet = Date.now() < switchQuietUntil; // P1G：切换安静窗——内容渲染推迟（几何由 P1D 逐帧跟随，文字陈旧 ≤1s 无感）
         // 活动窗格双保险：宿主原生 --active 修饰类优先，selectedKey 匹配兜底
         const active = el.classList.contains("chat-split-view__cell--active") || (!!s && s.key === host.sessions.selectedKey);
         // 窗格面积占比（视口为基准）→ 蒙版数据密度三档
@@ -1344,7 +1345,18 @@ function maskTick(host) {
             const mask = document.createElement("div");
             mask.className = "st-pmask";
             mask.setAttribute("aria-hidden", "true");
-            mask.innerHTML = MASK_PANE_HTML;
+            mask.innerHTML =
+                MASK_HEAD_HTML +
+                    '<div class="st-pm-user" style="display:none"></div>' +
+                    '<div class="st-pm-sep" style="display:none"></div>' +
+                    '<div class="st-pm-ntitle"></div>' +
+                    '<div class="st-pm-nbody"></div>' +
+                    '<div class="st-pm-nmeta"></div>' +
+                    '<div class="st-pm-bar"><div class="st-pm-bar-fill"></div></div>' +
+                    '<div class="st-pm-naction"></div>';
+            '<div class="st-pm-nmeta"></div>' +
+                '<div class="st-pm-bar"><div class="st-pm-bar-fill"></div></div>' +
+                '<div class="st-pm-naction"></div>';
             layer.append(mask);
             mp = { el, mask, sig: "", icoEl: mask.querySelector(".st-pm-ico"), lastIconSig: "" };
             maskRuntime.panes.set(el, mp);
@@ -1356,12 +1368,11 @@ function maskTick(host) {
         const sIdx = slots.findIndex((x) => x.el === el); // REQ-20261207：空间编号（列优先，左上=1）
         const hotkey = sIdx >= 0 && sIdx < 9 ? "Ctrl+Alt+" + (sIdx + 1) : "";
         const sig = st.key + "|" + st.label + "|" + (s?.unread === true ? "u" : "") + "|" + lastMin + "|" + st.preview.length + "|" + hotkey + "|" + Math.round(st.durMin) + "|" + st.level + "|" + Math.round(st.ratio * 100) + "|" + (st.rich ? "r" : "") + "|" + st.lastUser.length;
-        if (!quiet && mp.sig !== sig) {
+        if (mp.sig !== sig) {
             mp.sig = sig;
             renderMask(mp, s, st, title, hotkey);
         }
-        if (!quiet)
-            renderIcon(mp, s, title, sIdx >= 0 ? String(sIdx + 1) : ""); // 双元素：序号=spatialSlots 空间位（与 Ctrl+Alt+N 同源同值）；hue:glyph:seq 签名幂等零多余写入（§5.6）
+        renderIcon(mp, s, title, sIdx >= 0 ? String(sIdx + 1) : ""); // 双元素：序号=spatialSlots 空间位（与 Ctrl+Alt+N 同源同值）；hue:glyph:seq 签名幂等零多余写入（§5.6）
         const compact = r.height < 110;
         mp.mask.classList.toggle("st-compact", compact);
         mp.mask.classList.toggle("st-tier0", compact || st.tier === 0);
@@ -1370,6 +1381,7 @@ function maskTick(host) {
         const richV = !compact && r.height >= 320 && r.width < 220;
         mp.mask.classList.toggle("st-h", horizontal);
         mp.mask.classList.toggle("st-richv", richV);
+        mp.mask.classList.toggle("st-richv-xl", richV && r.height >= ST_RICHV_XL_H); // 超高条正文放宽 5 行（蒙版高度=窗格 rect 高，同源口径）
         mp.mask.style.left = r.left + "px";
         mp.mask.style.top = r.top + "px";
         mp.mask.style.width = r.width + "px";
@@ -1391,57 +1403,6 @@ function maskTick(host) {
         maskRuntime.list.update(entries);
     }
     // balanceTick 已解耦至独立 balance-layer（蒙版关闭时调衡不再死链）
-}
-/* P1D（2026-12-07 切换流畅度）：动画期间蒙版几何逐帧跟随。
-   maskTick 500ms 一跳 → 窗格 320ms 过渡期间蒙版几何陈旧后瞬移（小M 实测「不流畅」主视觉源）。
-   只同步：存在性（active 摘除/骨架补挂）+ 几何 + 形态类；内容仍由 500ms tick 全量更新（骨架 sig="" 必触发下一 tick 渲染）。 */
-export function maskGeometrySync() {
-    const layer = maskRuntime.layer;
-    if (!layer)
-        return;
-    const panes = findChatPanes();
-    const seen = new Set();
-    const rects = panes.map((el) => ({ el, r: el.getBoundingClientRect(), active: el.classList.contains("chat-split-view__cell--active") }));
-    for (const { el, r, active } of rects) {
-        seen.add(el);
-        let mp = maskRuntime.panes.get(el);
-        if (active) {
-            if (mp) {
-                mp.mask.remove();
-                maskRuntime.panes.delete(el);
-            }
-            continue;
-        }
-        if (!mp) {
-            const mask = document.createElement("div");
-            mask.className = "st-pmask";
-            mask.setAttribute("aria-hidden", "true");
-            mask.innerHTML = MASK_PANE_HTML;
-            layer.append(mask);
-            mp = { el, mask, sig: "", icoEl: mask.querySelector(".st-pm-ico"), lastIconSig: "" };
-            maskRuntime.panes.set(el, mp);
-        }
-        const compact = r.height < 110;
-        const horizontal = compact && r.width >= 480;
-        const richV = !compact && r.height >= 320 && r.width < 220;
-        mp.mask.classList.toggle("st-compact", compact);
-        mp.mask.classList.toggle("st-h", horizontal);
-        mp.mask.classList.toggle("st-richv", richV);
-        mp.mask.style.left = r.left + "px";
-        mp.mask.style.top = r.top + "px";
-        mp.mask.style.width = r.width + "px";
-        mp.mask.style.height = r.height + "px";
-    }
-    for (const [el, mp] of [...maskRuntime.panes]) {
-        if (!seen.has(el) || !el.isConnected) {
-            mp.mask.remove();
-            maskRuntime.panes.delete(el);
-        }
-    }
-}
-/** 测试辅助：当前悬挂蒙版的窗格元素（与 maskRuntime.panes 同源） */
-export function maskedPaneEls() {
-    return [...maskRuntime.panes.keys()];
 }
 const BAL_KEY = "session-tiler.balance.v1";
 /* 旧 allocateBal（γ=0.45 均权幂分配）已退役（REQ-20261207 v2）：格级/列级均改用聚焦抢占 allocateMin。 */
@@ -1580,41 +1541,26 @@ function startHotkeyLayer(host) {
     document.addEventListener("keydown", onKeyDown, { capture: true });
     return () => document.removeEventListener("keydown", onKeyDown, { capture: true });
 }
-/** 布局动画 CSS 层（export 供测试：hidden 门控豁免接线） */
-export function startLayoutAnimCss() {
+function startLayoutAnimCss() {
     if (document.getElementById("st-layout-anim-css"))
         return null;
     const styleEl = document.createElement("style");
     styleEl.id = "st-layout-anim-css";
     styleEl.textContent = LAYOUT_ANIM_CSS;
     document.head.append(styleEl);
-    /* 可见性感知：后台 tab 渲染冻结（rAF 停），过渡无法展示且切回前台积压跳变——hidden 时全局禁用，立即落位
-       P1C（2026-12-07 切换卡顿专项）：加活跃豁免——窗口持有焦点（遮挡误判/临时遮挡）时保留过渡，
-       仅「hidden 且失焦」才禁（focus/blur 同步重评；后台落位防重放语义不变） */
+    /* 可见性感知：后台 tab 渲染冻结（rAF 停），过渡无法展示且切回前台积压跳变——hidden 时全局禁用，立即落位 */
     const root = document.documentElement;
-    const sync = () => root.classList.toggle("st-page-hidden", hiddenGateActive(document.hidden, document.hasFocus()));
+    const sync = () => root.classList.toggle("st-page-hidden", document.hidden);
     document.addEventListener("visibilitychange", sync);
-    window.addEventListener("focus", sync);
-    window.addEventListener("blur", sync);
     sync();
     return () => {
         styleEl.remove();
         document.removeEventListener("visibilitychange", sync);
-        window.removeEventListener("focus", sync);
-        window.removeEventListener("blur", sync);
         root.classList.remove("st-page-hidden");
     };
 }
-/** P1C 门控判定（export 供测试）：hidden 且失焦才全局禁过渡；hidden+有焦点=遮挡误判/临时遮挡，保留动画 */
-export function hiddenGateActive(hidden, hasFocus) {
-    return hidden && !hasFocus;
-}
 /* ---- 格级调衡独立层（REQ-20261207 修复：原寄生在 maskTick 末尾，蒙版关闭时 if(!layer) return 导致调衡整条死链）---- */
-/* P1B（2026-12-07 切换卡顿专项）：切换安静窗——pointerdown 落点后 ~1s 内 maskTick 跳过强度条样式写入，
-   削减切换窗口期的并发过渡与样式抖动（取证：单次切换 ~46 个 transition 事件并发） */
-let switchQuietUntil = 0;
-/** 格级调衡层（export 供测试）：500ms interval 兜底 + P1A 选择变化即时跟随 */
-export function startBalanceLayer(host) {
+function startBalanceLayer(host) {
     const tick = () => {
         try {
             balanceTick(host);
@@ -1623,50 +1569,11 @@ export function startBalanceLayer(host) {
             /* 宿主 DOM 变化窗口期静默，下一轮恢复 */
         }
     };
-    /* P1A（2026-12-07 切换卡顿专项）：选择变化即时跟随——宿主 SolidJS 委托 pointerdown 更新 --active 类。
-       P1F（同日 17:2x，小M 二次反馈「还是不流畅」）：固定 60ms 会撞进宿主重挂载冻结窗（实测 ~400ms），
-       动画在冻结帧里播=又变瞬跳；改 requestIdleCallback(timeout 250)——主线程一喘气就写：
-       空闲时 ~16ms 起步（跟手），繁忙时冻结一结束立即起步（320ms 动画完整可见）；无 rIC 环境回退 60ms。 */
-    let follow;
-    let followIdle = 0;
-    const cancelFollow = () => {
-        clearTimeout(follow);
-        follow = undefined;
-        const cic = window.cancelIdleCallback;
-        if (followIdle && typeof cic === "function")
-            cic(followIdle);
-        followIdle = 0;
-    };
-    const onCellPointer = (ev) => {
-        const t = ev.target;
-        if (!(t instanceof Element) || !t.closest(".chat-split-view__cell"))
-            return;
-        if (ev.button > 0)
-            return; // 与 BUG2 守卫同口径：仅左键激活语义
-        switchQuietUntil = Date.now() + 1000; // P1B：切换后 1s 安静窗
-        cancelFollow();
-        const ric = window.requestIdleCallback;
-        if (typeof ric === "function") {
-            followIdle = ric(() => {
-                followIdle = 0;
-                tick();
-            }, { timeout: 250 });
-        }
-        else {
-            follow = setTimeout(tick, 60); // 测试环境（无 rIC）/兜底
-        }
-    };
-    document.addEventListener("pointerdown", onCellPointer, { capture: true });
-    const timer = setInterval(tick, 500);
+    const timer = window.setInterval(tick, 500);
     tick();
-    return () => {
-        clearInterval(timer);
-        cancelFollow();
-        document.removeEventListener("pointerdown", onCellPointer, { capture: true });
-    };
+    return () => window.clearInterval(timer);
 }
-/** 蒙版层（export 供测试：P1D 几何跟随接线） */
-export function startMaskLayer(host) {
+function startMaskLayer(host) {
     const prefs = loadJson(MASK_KEY, { enabled: true });
     if (!prefs.enabled || maskRuntime.styleEl)
         return () => { };
@@ -1691,45 +1598,6 @@ export function startMaskLayer(host) {
     };
     maskRuntime.tickTimer = window.setInterval(tick, 500);
     tick();
-    /* P1D：切换动画期间蒙版几何逐帧跟随（rAF 环；隐藏 tab rAF 停 → 500ms tick 兜底不受影响） */
-    let followRaf = 0;
-    let followUntil = 0;
-    const followLoop = () => {
-        try {
-            maskGeometrySync();
-        }
-        catch {
-            /* 窗格结构变化窗口期静默，下一帧恢复 */
-        }
-        if (Date.now() < followUntil)
-            followRaf = requestAnimationFrame(followLoop);
-        else
-            followRaf = 0;
-    };
-    const kickFollow = () => {
-        followUntil = Date.now() + 700;
-        if (!followRaf)
-            followRaf = requestAnimationFrame(followLoop);
-    };
-    const onCellPointerFollow = (ev) => {
-        const t = ev.target;
-        if (!(t instanceof Element) || !t.closest(".chat-split-view__cell"))
-            return;
-        if (ev.button > 0)
-            return; // 与 BUG2 守卫同口径：仅左键激活语义
-        kickFollow();
-    };
-    const onLayoutTransition = (ev) => {
-        const te = ev;
-        if (te.propertyName !== "flex-grow" && te.propertyName !== "width")
-            return;
-        const t = ev.target;
-        if (!(t instanceof Element) || !t.closest(".chat-split-view__cell,.chat-split-view__column"))
-            return;
-        kickFollow();
-    };
-    document.addEventListener("pointerdown", onCellPointerFollow, { capture: true });
-    document.addEventListener("transitionrun", onLayoutTransition, { capture: true });
     void balanceTick; // 调衡已解耦至独立层（balance-layer），此处不再重复驱动
     // hover 退霜：蒙版与窗格无 DOM 关系，用 elementFromPoint 反查（节流 80ms）
     let lastMove = 0;
@@ -1737,8 +1605,6 @@ export function startMaskLayer(host) {
         const now = Date.now();
         if (now - lastMove < 80)
             return;
-        if (now < switchQuietUntil)
-            return; // P1G：安静窗跳过 elementFromPoint（强制 hit-test 与动画争帧）
         lastMove = now;
         const hit = document.elementFromPoint(e.clientX, e.clientY);
         const pane = hit?.closest(".chat-split-view__cell");
@@ -1764,11 +1630,6 @@ export function startMaskLayer(host) {
         if (maskRuntime.tickTimer != null)
             window.clearInterval(maskRuntime.tickTimer);
         maskRuntime.tickTimer = null;
-        if (followRaf)
-            cancelAnimationFrame(followRaf);
-        followRaf = 0;
-        document.removeEventListener("pointerdown", onCellPointerFollow, { capture: true });
-        document.removeEventListener("transitionrun", onLayoutTransition, { capture: true });
         for (const [, mp] of maskRuntime.panes)
             mp.mask.remove();
         maskRuntime.panes.clear();

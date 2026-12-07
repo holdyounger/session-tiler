@@ -1,7 +1,7 @@
 import { defineControlUiPlugin, } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder } from "./hotkey.js";
 import { activeDescendants, isBusyRow } from "./session-state.js";
-import { ICON_CSS, MASK_HEAD_HTML, renderIcon } from "./session-icon.js";
+import { ICON_CSS, MASK_HEAD_HTML, identOf, renderIcon, startListBadgeLayer } from "./session-icon.js";
 import { assignByTitles, matchRowsByTitle, sessionTitle } from "./pane-match.js";
 import "./control-ui.css";
 const PREFS_KEY = "session-tiler.prefs.v1";
@@ -1030,8 +1030,10 @@ const MASK_CSS = [
     ".st-pmask.st-h .st-pm-nmeta{flex:0 0 auto}",
     ".st-pmask.st-h .st-pm-naction{flex:0 0 auto}",
     ".st-pmask.st-h .st-pm-nbody,.st-pmask.st-h .st-pm-bar,.st-pmask.st-h .st-pm-user,.st-pmask.st-h .st-pm-sep{display:none!important}",
+    /* st-h 单行横排：双元素 icon 只留字形药丸，数字方块不占行（2026-12-07 15:1x 与 icon 线协调） */
+    ".st-pmask.st-h .st-ico-num{display:none!important}",
 ].join("\n");
-const maskRuntime = { styleEl: null, layer: null, tickTimer: null, panes: new Map(), hoverMask: null, onMove: null };
+const maskRuntime = { styleEl: null, layer: null, tickTimer: null, panes: new Map(), hoverMask: null, onMove: null, list: null };
 function clipText(t, n) {
     return t.length > n ? t.slice(0, n) + "…" : t;
 }
@@ -1073,7 +1075,32 @@ const paneBindings = new WeakMap();
  * - 模糊命中需连续 2 tick 一致才换绑/转正；中间态（无候选）保持粘滞 → 不塌缩；
  * - 同 tick 已被精确占用的 session，其余窗格模糊跳过（同名/包含关系不再多格吸附同一行）。
  */
+/** 宿主结构化绑定（REQ-20261207 v2.2）：窗格内 [data-chat-session-key] 携带精确 sessionKey。
+ *  背景：2026.12.x 宿主 DOM 已无 agent-name/crumbs 类，标题提取全空 → 匹配全 null（蒙版退化 idle、快捷键无编号、新绑定无法建立）。 */
+function paneSessionKeyOf(el) {
+    const holder = el.querySelector("[data-chat-session-key]")
+        ?? (el.hasAttribute("data-chat-session-key") ? el : null);
+    return holder?.getAttribute("data-chat-session-key")?.trim() || null;
+}
+/** 精确 key 匹配优先（宿主结构化绑定），标题匹配兜底（旧宿主/降级场景）。 */
+function matchPaneSession(host, el) {
+    const key = paneSessionKeyOf(el);
+    if (key) {
+        const exact = (host.sessions.rows ?? []).find((r) => r.key === key);
+        if (exact)
+            return exact;
+    }
+    return matchSessionByTitle(host, paneSessionTitle(el));
+}
 export function assignSessions(host, panes) {
+    /* v2.2：宿主结构化 key 精确预绑定（streak=2 稳固态，绕过标题模糊流程；绑定后模糊流程对已精确格天然跳过） */
+    const rows = host.sessions.rows ?? [];
+    panes.forEach((el) => {
+        const key = paneSessionKeyOf(el);
+        if (key && rows.some((r) => r.key === key)) {
+            paneBindings.set(el, { boundKey: key, streak: 2, pendingKey: null });
+        }
+    });
     const titles = panes.map(paneSessionTitle);
     const idx = new Map();
     panes.forEach((el, i) => {
@@ -1085,8 +1112,14 @@ export function assignSessions(host, panes) {
     panes.forEach((el, i) => paneBindings.set(el, idx.get(i) ?? { boundKey: null, streak: 0, pendingKey: null }));
     return out;
 }
-/** 读路径（调衡/聚焦/激活等单格消费）：严格匹配优先，无命中回粘滞绑定（中间态保持既有判定）。 */
+/** 读路径（调衡/聚焦/激活等单格消费）：宿主结构化 key 精确匹配优先，严格标题匹配次之，无命中回粘滞绑定（中间态保持既有判定）。 */
 function resolvePaneSession(host, el) {
+    const key = paneSessionKeyOf(el);
+    if (key) {
+        const exact = (host.sessions.rows ?? []).find((r) => r.key === key);
+        if (exact)
+            return exact;
+    }
     const strict = matchSessionByTitle(host, paneSessionTitle(el));
     if (strict)
         return strict;
@@ -1291,7 +1324,7 @@ function maskTick(host) {
             layer.append(mask);
             mp = { el, mask, sig: "", icoEl: mask.querySelector(".st-pm-ico"), lastIconSig: "" };
             maskRuntime.panes.set(el, mp);
-            renderIcon(mp, s, title); // 身份 icon：建格渲染一次（§5.6）；此后仅签名变化才写
+            // 建格渲染由本 tick 下方无条件调用承担（同一调用内，免双写）
         }
         const r = el.getBoundingClientRect();
         const st = maskStateOf(s, paneWidth, area, s ? subActiveCount.get(s.key) ?? 0 : 0, r.height);
@@ -1303,7 +1336,7 @@ function maskTick(host) {
             mp.sig = sig;
             renderMask(mp, s, st, title, hotkey);
         }
-        renderIcon(mp, s, title); // 独立签名 hue:glyph 幂等：热路径仅字符串比对，签名不变零 DOM 写入（§5.6）
+        renderIcon(mp, s, title, sIdx >= 0 ? String(sIdx + 1) : ""); // 双元素：序号=spatialSlots 空间位（与 Ctrl+Alt+N 同源同值）；hue:glyph:seq 签名幂等零多余写入（§5.6）
         const compact = r.height < 110;
         mp.mask.classList.toggle("st-compact", compact);
         mp.mask.classList.toggle("st-tier0", compact || st.tier === 0);
@@ -1324,6 +1357,13 @@ function maskTick(host) {
             maskRuntime.panes.delete(el);
             paneBindings.delete(el); // P1：去 tick 清理已断开窗格的粘滞绑定（重连后重新走 provisional→转正）
         }
+    }
+    /* session 列表数字徽章（窗格↔列表双向对应）：序号=spatialSlots 同源同值（与 hotkey 角标一致），
+       色相=sessionKey 恒色（与窗格徽章成对）；每 tick 现算推送，装饰器侧签名幂等零多余写入 */
+    if (maskRuntime.list) {
+        const byKey = new Map((host.sessions.rows ?? []).map((r) => [r.key, r]));
+        const entries = slots.map((slot, i) => ({ key: slot.key, seq: i + 1, hue: identOf(byKey.get(slot.key) ?? null, "").hue }));
+        maskRuntime.list.update(entries);
     }
     // balanceTick 已解耦至独立 balance-layer（蒙版关闭时调衡不再死链）
 }
@@ -1431,7 +1471,7 @@ export function balanceTick(host) {
 /** 空间槽位扫描：全部窗格按几何坐标列优先排序（编号=索引+1）；会话匹配失败的窗格不编号。 */
 function spatialSlots(host) {
     const items = [...document.querySelectorAll(".chat-split-view__cell")].flatMap((el) => {
-        const s = matchSessionByTitle(host, paneSessionTitle(el));
+        const s = matchPaneSession(host, el); // v2.2：结构化 key 精确匹配优先（宿主 DOM 无标题类，标题匹配仅兑底）
         if (!s)
             return [];
         const r = el.getBoundingClientRect();
@@ -1443,13 +1483,12 @@ function startHotkeyLayer(host) {
     const deps = {
         // 空间槽位现算：布局变化（split/close）自动跟随，布局不变编号不变
         getSlot: (n) => spatialSlots(host)[n - 1] ?? null,
-        // 聚焦窗格实际实现：宿主选中态切换（sessions.open 官方语义），蒙版/调衡 tick 自动跟随呈现
+        // 聚焦窗格实际实现：原生窗格激活——宿主 cell 以 SolidJS 委托事件监听 pointerdown/focusin
+        // → onFocusPane(paneId)（切 activePaneId，会话留在自己窗格），蒙版/调衡 tick 自动跟随呈现。
+        // 不可用 sessions.open：那是 navigate 语义，会把目标会话拉进当前激活窗格
+        // （2026-12-07 小M 报「快捷键把目标 session 切进当前窗格」巨型 BUG 的根因）。
         activatePane: (el) => {
-            const s = resolvePaneSession(host, el); // 粘滞回退：中间态不再误开模糊 first match 会话
-            if (s)
-                openMain(host, s);
-            else
-                el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+            el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
         },
     };
     const onKeyDown = (ev) => {
@@ -1509,6 +1548,7 @@ function startMaskLayer(host) {
     document.body.append(layer);
     maskRuntime.styleEl = styleEl;
     maskRuntime.layer = layer;
+    maskRuntime.list = startListBadgeLayer(document); // session 列表数字徽章（窗格↔列表双向对应）
     const tick = () => {
         try {
             maskTick(host);
@@ -1549,6 +1589,8 @@ function startMaskLayer(host) {
         for (const [, mp] of maskRuntime.panes)
             mp.mask.remove();
         maskRuntime.panes.clear();
+        maskRuntime.list?.dispose(); // 列表徽章：断开 observer + 摘除全部徽章 + 移除样式
+        maskRuntime.list = null;
         maskRuntime.layer?.remove();
         maskRuntime.styleEl?.remove();
         maskRuntime.layer = null;

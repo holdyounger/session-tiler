@@ -1139,6 +1139,8 @@ const MASK_CSS = [
   ".st-pmask.st-h .st-pm-nmeta{flex:0 0 auto}",
   ".st-pmask.st-h .st-pm-naction{flex:0 0 auto}",
   ".st-pmask.st-h .st-pm-nbody,.st-pmask.st-h .st-pm-bar,.st-pmask.st-h .st-pm-user,.st-pmask.st-h .st-pm-sep{display:none!important}",
+  /* st-h 单行横排：双元素 icon 只留字形药丸，数字方块不占行（2026-12-07 15:1x 与 icon 线协调） */
+  ".st-pmask.st-h .st-ico-num{display:none!important}",
 ].join("\n");
 
 type MaskedPane = { el: HTMLElement; mask: HTMLDivElement; sig: string; icoEl: HTMLElement; lastIconSig: string };

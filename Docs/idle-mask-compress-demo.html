@@ -241,8 +241,11 @@
   <div class="log" id="log"></div>
 </aside>
 
+<script src="./_engine/engine.js"></script>
 <script>
 "use strict";
+/* 引擎同源基准（2026-12-07）：评分/零和分配/最小高档一律取自 window.STEngine（源码单源）；
+   maskState 为本 demo 的设计文档本体（面积档语义），保留场景本地实现。 */
 /* ================= 模拟数据（8 窗口） ================= */
 let idSeq = 0;
 const mk = (name, opts = {}) => ({
@@ -278,16 +281,17 @@ const colRecs = [];   // { name, ids[], el, cellsEl, lastGrow }
 let colSeq = 0;
 const paneMap = new Map();   // sessionId -> { pane, xbtn, msgsEl, lastGrow, lastBadgeSig, slot }
 
-/* ================= 评分（与真插件同式，沿用） ================= */
+/* ================= 评分（引擎同源：scoreCell + recencyScore） ================= */
+const { recencyScore, scoreCell, allocateMin, minHeightOf } = window.STEngine;
 function score(s) {
-  const now = Date.now();
-  let v = 1;
-  if (s.running) v += 100;
-  if (s.id === focusId) v += 80;
-  if (s.pinned) v += 60;
-  if (s.lastTs && now - s.lastTs < 120000) v += 40;
-  v += s.lastMin < 5 ? 20 : s.lastMin < 30 ? 12 : s.lastMin < 120 ? 6 : 0;
-  return v;
+  if (!s) return 1;
+  return scoreCell({
+    busy: !!s.running,
+    selected: s.id === focusId,
+    pinned: !!s.pinned,
+    typingRecent: false,
+    recency: recencyScore({ lastActivityAt: Date.now() - s.lastMin * 60000 }, Date.now()),
+  });
 }
 const ranked = () => [...sessions].sort((a, b) => score(b) - score(a));
 const byId = (id) => sessions.find(s => s.id === id);
@@ -297,18 +301,8 @@ const log = (m) => {
   el.prepend(d); while (el.children.length > 8) el.lastChild.remove();
 };
 
-/* ================= 零和分配：min 保底 + score^0.6 幂分配（剩余只分给重要窗格） =================
-   share = min + (1 - Σmin)·w/Σw → Σ恒=1；w>0 仅限「重要窗格」（聚焦/有状态数据/未读），
-   纯闲置 weight=0 只保自己的 min（CSS min 再兜底真实像素：列 min-width:88px、格 min-height:80px） */
-const GAMMA = 0.6;
-function allocate(values, minRatio) {
-  const n = values.length;
-  const floor = Math.min(minRatio, 1 / n);
-  const pool = 1 - floor * n;
-  const ws = values.map(v => Math.pow(Math.max(v, 1), GAMMA));
-  const wsum = ws.reduce((a, b) => a + b, 0);
-  return ws.map(w => floor + pool * w / wsum);
-}
+/* ================= 零和分配（引擎同源 allocateMin：min 保底 + score^0.6 幂分配） =================
+   旧 allocate（γ 均权幂分配）已随生产退役，分配一律走 window.STEngine.allocateMin。 */
 
 /* 状态数据判定：work / reply（含未读）/ err 任一 → 蒙版有数据可展示。
    minShareOf 与重要窗格判定共用同一段口径，避免两处漂移。 */
@@ -321,38 +315,17 @@ function hasDataOf(s) {
    非聚焦窗格（含工作中的）weight=0，只拿各自的最小蒙版数据档。 */
 const isImportant = (s) => !!s && s.id === focusId;
 
-/* 动态最小面积：蒙版数据面板按每个 session 的状态数据量决定它的最小占比。
-   work/reply/err 有徽章+meta 数据 → 最小宽 ~150px/高 ~88px（tier2 完整面板）；
-   纯 idle 只需状态点+短名 → 最小宽 ~88px/高 ~52px（tier1 极简）。状态变化时最小值随之变，分配自动重算。 */
+/* 动态最小面积：高档走引擎 minHeightOf（300/132/96，2026-12-07 11:11 抬档）；
+   宽档随生产 MIN_COL 分档 260/150/88。状态变化时最小值随之变，分配自动重算。 */
 function minShareOf(id, nominalW, nominalH) {
   const s = byId(id); if (!s) return { w: 0.07, h: 0.07 };
   const hasData = hasDataOf(s);
   const focused = s.id === focusId;
   const minW = (focused ? 260 : hasData ? 150 : 88) / Math.max(nominalW, 1);
-  const minH = (focused ? 300 : hasData ? 88 : 52) / Math.max(nominalH, 1);
+  const minH = minHeightOf(focused, hasData) / Math.max(nominalH, 1);
   return { w: Math.min(minW, 0.9), h: Math.min(minH, 0.85) };
 }
 
-/* 带逐项硬下限的零和分配：先按 minRatios 保底，剩余按 score^GAMMA 幂分配；
-   保底总和超限时按比例收缩（窗格无限多时的物理约束）。 */
-function allocateMin(values, minRatios, importances) {
-  const n = values.length;
-  const mins = minRatios.map(r => Math.min(Math.max(r, 0), 0.9));
-  const used = mins.reduce((a, b) => a + b, 0);
-  if (used >= 0.98) return mins.map(m => m / used);
-  const pool = 1 - used;
-  const ws = values.map((v, i) =>
-    importances && !importances[i] ? 0 : Math.pow(Math.max(v, 1), GAMMA));
-  const wsum = ws.reduce((a, b) => a + b, 0);
-  if (wsum <= 0) {
-    // 除零保护：当前没有重要窗格 → 剩余按 min 占比回填；全零则回退均分
-    const base = mins.map(m => Math.max(m, 0));
-    const bsum = base.reduce((a, b) => a + b, 0);
-    if (bsum <= 0) return mins.map(() => 1 / n);
-    return base.map(m => m + pool * m / bsum);
-  }
-  return mins.map((m, i) => m + pool * ws[i] / wsum);
-}
 /* 容器尺寸读不到（无布局环境）时回退标称值，仅影响 floor 比例估算 */
 const nominalW = () => tilesEl.clientWidth || 1280;
 const nominalH = () => tilesEl.clientHeight || 720;

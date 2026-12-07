@@ -38,6 +38,13 @@ node tests/run-all.mjs                        # 实验室回归 harness（worksp
   4. `openclaw plugins validate --json` valid=true
   5. 变更涉及评分/布局语义时：跑 workspace QA 目录 `suite-r1.mjs`（缺陷回归基线）
 
+## Demo 引擎同源纪律（2026-12-07）
+
+- **Docs demo 禁止内联复刻引擎逻辑**——评分/零和分配/最小档/蒙版状态机一律引 `Docs/_engine/engine.js`（`window.STEngine`），历史快照式内联副本是漂移根源（12-07 曾查出 demo 演示已退役的 γ 分配与 88/52 旧档）
+- 改引擎后跑 `npm run build:demo`（esbuild → `Docs/_engine/engine.js`，入库产物），所有接入 demo 自动跟随最新版本（单一事实源 `src/engine.ts`）
+- demo 本地只保留：场景编排、模拟数据、demo 特有设计语义（如面积档 maskState）
+- 接法：`<script src="./_engine/engine.js"></script>` → `const { scoreCell, allocateMin, minHeightOf } = window.STEngine`
+
 ## 测试要求
 
 - 动态测试 harness 在 `temp/session-tiler-qa/`（esbuild 从 src 真实打包 + happy-dom + 可控时钟 + mock host）

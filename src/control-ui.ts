@@ -10,6 +10,22 @@ import { activeDescendants, isBusyRow, type SubBusyRow } from "./session-state.j
 import { ICON_CSS, MASK_HEAD_HTML, identOf, renderIcon, startListBadgeLayer, type ListBadgeRuntime } from "./session-icon.js";
 import { assignByTitles, matchRowsByTitle, sessionTitle, type PaneAssign, type PaneBind } from "./pane-match.js";
 import "./control-ui.css";
+/* 引擎单源（2026-12-07）：纯引擎核心抽至 engine.ts——评分/零和分配/最小档/蒙版状态机一律走同源实现，
+   本文件只保留 DOM 解析与上下文组装薄包装；Docs demo 经 build:demo 消费同一引擎（window.STEngine）。 */
+import {
+  allocateMin,
+  clipText,
+  fmtDur,
+  maskStateOf,
+  minHeightOf,
+  recencyScore,
+  relativeTime,
+  scoreCell,
+  scoreSession,
+  shrinkMins,
+  type MaskView,
+} from "./engine.js";
+export { fmtDur, maskStateOf }; // 准入测试（tests/mask-bind）经 control-ui 消费，保持原导入路径
 
 /* ------------------------------------------------------------------ */
 /* 偏好与钉选（localStorage 持久化，浏览器本地）                        */
@@ -143,30 +159,18 @@ function isBusy(s: ControlUiSession): boolean {
   return isBusyRow(s, subActiveCount);
 }
 
-/** R1（DEF-06）：时间戳合法性钳制——非法/未来时间戳不得得 recency 分。 */
-function recencyScore(s: ControlUiSession, now: number): number {
-  const t = s.lastActivityAt ?? s.updatedAt ?? s.lastAssistantMessage?.timestamp ?? 0;
-  if (!Number.isFinite(t) || t <= 0) return 0;
-  const ageMin = (now - t) / 60_000;
-  if (ageMin < 0) return 0;
-  if (ageMin < 5) return 20;
-  if (ageMin < 30) return 12;
-  if (ageMin < 120) return 6;
-  return 0;
-}
-
 /* sessionTitle 已收敛至 pane-match.ts（2026-12-07 P1 塌缩修复：匹配核心纯函数化） */
 
-/** 分数越高越靠前：工作中 > 输入中/选中 > 手动钉选 > 最近活跃。 */
+/** 分数越高越靠前：工作中 > 输入中/选中 > 手动钉选 > 最近活跃（纯式见 engine.scoreSession）。 */
 function score(s: ControlUiSession, selectedKey: string, now: number): number {
-  let v = 0;
-  if (isBusy(s)) v += 100;
-  if (s.key === selectedKey) v += 80;
-  if (state.typingKey === s.key && now - state.typingAt < 120_000) v += 40;
-  if (state.pins.has(s.key)) v += 60;
-  if (s.unread) v += 15;
-  v += recencyScore(s, now);
-  return v;
+  return scoreSession(s, {
+    selectedKey,
+    now,
+    busy: isBusy(s),
+    pinned: state.pins.has(s.key),
+    typingKey: state.typingKey,
+    typingAt: state.typingAt,
+  });
 }
 
 /** R1（DEF-03）：roster 优先合并——extras 只回填名册缺失的展示字段，不覆盖既有行。 */
@@ -208,17 +212,6 @@ function rankedSessions(host: ControlUiHost, rowsOverride?: readonly ControlUiSe
 
 /** 平铺台独立观察查询拿到的会话行（与主名册合并）。 */
 let extraRows: readonly ControlUiSession[] = [];
-
-/** R1（DEF-06）：时间非法不显示相对时间；负差值钳为 0。 */
-function relativeTime(s: ControlUiSession): string {
-  const t = s.lastActivityAt ?? s.updatedAt ?? s.lastAssistantMessage?.timestamp;
-  if (!t || !Number.isFinite(t)) return "";
-  const diff = Math.max(0, Date.now() - t);
-  if (diff < 60_000) return "刚刚";
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
-  return `${Math.floor(diff / 86_400_000)} 天前`;
-}
 
 /* ------------------------------------------------------------------ */
 /* 布局动作（主位 / 副屏）                                              */
@@ -1177,10 +1170,6 @@ export function suppressNonPrimaryPanePointer(e: PointerEvent): void {
   if (t?.closest?.(".chat-split-view__cell")) e.stopPropagation();
 }
 
-function clipText(t: string, n: number): string {
-  return t.length > n ? t.slice(0, n) + "…" : t;
-}
-
 /** 窗格根探测：宿主拆分视图的 cell 直选；降级——含窗格内部标记的最近 cell 祖先。 */
 function findChatPanes(): HTMLElement[] {
   const direct = [...document.querySelectorAll<HTMLElement>(".chat-split-view__cell")];
@@ -1279,115 +1268,6 @@ export function resolvePaneSession(host: ControlUiHost, el: HTMLElement): Contro
   return null;
 }
 
-type MaskView = {
-  key: "work" | "waitsub" | "reply" | "err" | "waityou" | "idle";
-  label: string;
-  badgeCls: string;
-  meta: string;
-  lastUser: string;
-  tier: 0 | 1 | 2;
-  area: number;
-  preview: string;
-  unread: boolean;
-  /* P1 通知卡（2026-12-06 拍板，见 Docs/同类设计调研.md §2.8）：状态时长 + 强度 + 标题/正文/动作 */
-  durMin: number;
-  durCapLabel: string;
-  ratio: number;
-  level: "low" | "mid" | "high" | "neutral";
-  ntitle: string;
-  body: string;
-  actionHint: string;
-  when: string;
-  /* REQ-20261207 v2 蒙版空间自适应：高≥320 且宽≥316 → 富通知卡（指令区+输出区 flex 填满，idle 态居中排版） */
-  rich: boolean;
-  /* v2.1 窄竖条档（宽<220 且高≥320）：热键隐藏、纵向填满 */
-  richV: boolean;
-};
-
-/* 运行起点本地记录：宿主不提供 run start 时刻，首次观测到 working 即近似起点（刷新后重算，已知限制） */
-const runStartAt = new Map<string, number>();
-const DUR_CAPS = { WAIT: 30, RUN: 10, ERR: 60, IDLE: 480 } as const;
-/* 文案池（小M 2026-12-07 13:08：不挂 Agent 名，直接短语化；同义多变但按会话 key 哈希取词，同会话稳定不闪变） */
-const TITLE_POOLS: Record<MaskView["key"], readonly string[]> = {
-  reply: ["已回复你的问题", "有新回复等你查看", "给你回了消息"],
-  waityou: ["等你下一步指示", "等你发话", "停在你这里", "轮到你输入了"],
-  err: ["任务执行失败"],
-  work: ["正在执行任务"],
-  waitsub: ["子任务执行中"],
-  idle: ["空闲会话"],
-};
-
-/** 按会话 key 稳定哈希取词（同会话恒定，跨会话有多样性） */
-function pickTitle(key: MaskView["key"], s: ControlUiSession | null): string {
-  const pool = TITLE_POOLS[key];
-  if (pool.length === 1) return pool[0];
-  let h = 0;
-  for (const ch of s?.key ?? "") h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return pool[h % pool.length];
-}
-
-/** 导出供准入测试；paneHeight 供 rich 空间密度档（REQ-20261207 v2） */
-export function maskStateOf(s: ControlUiSession | null, paneWidth: number, area: number, subCount = 0, paneHeight = 0): MaskView {
-  // 密度档位按窗格「宽度」判定（窄而高的窗格也要用完整布局填满高度，2026-12-05 蒙版空白修复）
-  const tier: 0 | 1 | 2 = paneWidth < 220 ? 0 : paneWidth < 316 ? 1 : 2;
-  // 空间档位（REQ-20261207 v2）：高度参与内容密度——大格富通知卡填满，消除下部空白浪费
-  const rich = paneHeight >= 320 && paneWidth >= 316;
-  const richV = !rich && paneHeight >= 320 && paneWidth < 220;
-  const now = Date.now();
-  const when = s ? relativeTime(s) : "";
-  // 状态时长（P1 通知卡语义）：work=本地记录的运行起点；reply/waityou/err/idle=最后活跃距今
-  const activityMs = s ? (s.lastActivityAt ?? s.updatedAt ?? s.lastAssistantMessage?.timestamp ?? 0) : 0;
-  const waitMin = activityMs > 0 ? Math.max((now - activityMs) / 60000, 0) : 0;
-  const base = { tier, area, when, rich, richV };
-  if (!s) return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲", lastUser: "", preview: "", unread: false, ntitle: pickTitle("idle", null), body: "", actionHint: "", durMin: 0, durCapLabel: "闲置", ratio: 0, level: "neutral", ...base };
-  const working = s.hasActiveRun === true || s.status === "running" || s.status === "queued";
-  const unread = s.unread === true;
-  const lastUser = s.lastMessagePreview ? clipText(s.lastMessagePreview, rich ? 200 : tier === 0 ? 24 : tier === 1 ? 60 : 120) : "";
-  const preview = s.lastAssistantMessage?.text ? clipText(s.lastAssistantMessage.text, rich ? 600 : tier === 0 ? 40 : tier === 1 ? 90 : 170) : "";
-  // 状态互斥：err > work > reply > waityou（有 agent 输出等你回应）> idle；徽章克制：idle/waityou 不挂语义徽章
-  if (s.status === "failed") {
-    runStartAt.delete(s.key);
-    /* BUG1（2026-12-07 小M 报障）：DUR_CAPS 只封热度比例，文本显示真实时长——
-       40 小时前失败不再显示「已失败 60 分」 */
-    const durMin = waitMin;
-    return { key: "err", label: "出错 · 点击查看", badgeCls: "err", meta: "最近一次执行失败 " + when, lastUser, preview, unread,
-      durMin, durCapLabel: "已失败", ratio: Math.min(durMin / DUR_CAPS.ERR, 1), level: durMin < DUR_CAPS.ERR * 0.4 ? "low" : durMin < DUR_CAPS.ERR * 0.75 ? "mid" : "high",
-      ntitle: pickTitle("err", s), body: s.lastMessagePreview ? clipText(s.lastMessagePreview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : "任务执行失败", actionHint: "点击查看出错现场 →", ...base };
-  }
-  if (working) {
-    if (!runStartAt.has(s.key)) runStartAt.set(s.key, now);
-    const durMin = Math.max((now - (runStartAt.get(s.key) ?? now)) / 60000, 0);
-    const body = s.activitySummary?.text ? clipText(s.activitySummary.text, tier === 0 ? 40 : tier === 1 ? 90 : 170) : (preview || "正在执行…");
-    return { key: "work", label: "工作中", badgeCls: "work", meta: "最近活跃 " + when, lastUser, preview, unread,
-      durMin, durCapLabel: "已跑", ratio: Math.min(durMin / DUR_CAPS.RUN, 1), level: durMin < DUR_CAPS.RUN * 0.4 ? "low" : durMin < DUR_CAPS.RUN * 0.75 ? "mid" : "high",
-      ntitle: pickTitle("work", s), body, actionHint: "点击插队查看 →", ...base };
-  }
-  runStartAt.delete(s.key);
-  /* waitsub（REQ-20261207-waitsub 第三轮）：短语化无前缀；派生子树活跃=外勤中，优先于 reply/waityou/idle */
-  if (subCount > 0) {
-    const durMin = waitMin; /* BUG1：真实时长不封顶（下同） */
-    return { key: "waitsub", label: "子任务执行中", badgeCls: "waitsub",
-      meta: subCount + " 个子任务执行中 · " + when, lastUser, preview, unread,
-      durMin, durCapLabel: "已等", ratio: Math.min(durMin / DUR_CAPS.WAIT, 1), level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
-      ntitle: pickTitle("waitsub", s), body: subCount + " 个子任务执行中" + (preview ? " · " + clipText(preview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : ""), actionHint: "点击查看进度 →", ...base };
-  }
-  if (unread) {
-    const durMin = waitMin; /* BUG1：真实时长不封顶 */
-    return { key: "reply", label: "有新回复", badgeCls: "reply", meta: when + " 到达，点击查看", lastUser, preview, unread,
-      durMin, durCapLabel: "已等", ratio: Math.min(durMin / DUR_CAPS.WAIT, 1), level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
-      ntitle: pickTitle("reply", s), body: preview || "（无摘要）", actionHint: "点击查看回复 →", ...base };
-  }
-  if (preview) {
-    const durMin = waitMin; /* BUG1：真实时长不封顶 */
-    return { key: "waityou", label: "等你输入", badgeCls: "waityou", meta: "等了 " + when, lastUser, preview, unread: false,
-      durMin, durCapLabel: "已等", ratio: Math.min(durMin / DUR_CAPS.WAIT, 1), level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
-      ntitle: pickTitle("waityou", s), body: preview, actionHint: "", ...base };
-  }
-  const durMin = waitMin; /* BUG1：真实时长不封顶 */
-  return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲 " + when, lastUser: "", preview: "", unread: false,
-    durMin, durCapLabel: "闲置", ratio: Math.min(durMin / DUR_CAPS.IDLE, 1), level: "neutral",
-    ntitle: pickTitle("idle", s), body: "", actionHint: "", ...base };
-}
 
 function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, paneTitle: string, hotkey: string): void {
   mp.mask.dataset.state = st.key;
@@ -1424,14 +1304,6 @@ function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, pa
   if (action) action.textContent = st.actionHint;
 }
 
-/** 时长格式化（P1 通知卡元数据行） */
-/** 时长格式化（P1 通知卡元数据行）；BUG1（2026-12-07）：补天档，真实时长不再被 cap 掩盖 */
-export function fmtDur(m: number): string {
-  if (m < 1) return "刚刚";
-  if (m < 60) return Math.round(m) + " 分";
-  if (m < 1440) return Math.floor(m / 60) + " 时 " + Math.round(m % 60) + " 分";
-  return Math.floor(m / 1440) + " 天 " + Math.floor((m % 1440) / 60) + " 时";
-}
 
 /* richv 超高条阈值（demo/richv-mask richvDeltaStyle 同源）：mask 高≥500px → st-richv-xl，正文 3→5 行（proposal R2 自适应档） */
 const ST_RICHV_XL_H = 500;
@@ -1542,16 +1414,14 @@ const BAL_KEY = "session-tiler.balance.v1";
 
 function cellScoreOf(el: HTMLElement, host: ControlUiHost): number {
   const s = resolvePaneSession(host, el);
-  let v = 1;
-  if (s) {
-    const now = Date.now();
-    if (isBusy(s)) v += 100;
-    if (s.key === host.sessions.selectedKey) v += 150; // 当前会话窗格显著加大（2026-12-05 优化：80→150）
-    if (state.pins.has(s.key)) v += 60;
-    if (state.typingKey === s.key && now - state.typingAt < 120_000) v += 40;
-    v += recencyScore(s, now);
-  }
-  return v;
+  const now = Date.now();
+  return scoreCell({
+    busy: !!s && isBusy(s),
+    selected: !!s && s.key === host.sessions.selectedKey, // 当前会话窗格显著加大（2026-12-05 优化：80→150）
+    pinned: !!s && state.pins.has(s.key),
+    typingRecent: !!s && state.typingKey === s.key && now - state.typingAt < 120_000,
+    recency: s ? recencyScore(s, now) : 0,
+  });
 }
 
 /* ---- 聚焦抢占分配（REQ-20261207 v2，引擎同源 workspace-tiler-demo）----
@@ -1566,30 +1436,9 @@ function isFocusedCell(el: HTMLElement, host: ControlUiHost): boolean {
     2026-12-07 11:11 小M 反馈：88/52 档压缩太极限，蒙版数据显示不全 → 抬高。
     REQ-20261207-waitsub：等待子任务（isBusy）按「有状态数据」档 132 处理，不压成闲置条。 */
 function minHOf(el: HTMLElement, host: ControlUiHost): number {
-  if (isFocusedCell(el, host)) return 300;
+  if (isFocusedCell(el, host)) return minHeightOf(true, false);
   const s = resolvePaneSession(host, el);
-  if (s && (isBusy(s) || s.unread === true)) return 132;
-  return 96;
-}
-
-/** 带逐项硬下限的零和分配（workspace-tiler 同源）：先按 minRatios 保底，剩余只分给
-    important 格（score^0.6 幂分配）；保底总和超限时按比例收缩（窗格无限多的物理约束）。 */
-function allocateMin(values: number[], minRatios: number[], importances?: boolean[]): number[] {
-  const n = values.length;
-  const mins = minRatios.map((r) => Math.min(Math.max(r, 0), 0.9));
-  const used = mins.reduce((a, b) => a + b, 0);
-  if (used >= 0.98) return mins.map((m) => m / used);
-  const pool = 1 - used;
-  const ws = values.map((v, i) => (importances && !importances[i] ? 0 : Math.pow(Math.max(v, 1), 0.6)));
-  const wsum = ws.reduce((a, b) => a + b, 0);
-  if (wsum <= 0) {
-    // 除零保护：当前无重要窗格 → 剩余按 min 占比回填（全闲置列均分，与已部署形态一致）；全零回退均分
-    const base = mins.map((m) => Math.max(m, 0));
-    const bsum = base.reduce((a, b) => a + b, 0);
-    if (bsum <= 0) return mins.map(() => 1 / n);
-    return base.map((m) => m + (pool * m) / bsum);
-  }
-  return mins.map((m, i) => m + (pool * ws[i]) / wsum);
+  return minHeightOf(false, !!s && (isBusy(s) || s.unread === true));
 }
 
 /** 格级调衡 tick（export 供集成测试：快捷键切换后目标面板跟随放大） */
@@ -1608,13 +1457,8 @@ export function balanceTick(host: ControlUiHost): void {
     const cells = [...col.querySelectorAll<HTMLElement>(":scope > .chat-split-view__cell")];
     const cellScores = cells.map((c) => cellScoreOf(c, host));
     let cellMinsPx = cells.map((c) => minHOf(c, host));
-    // 溢出保护：Σ最小档 > 92% 列高时按比例收缩（下限 48px），避免列尾格被裁剪只剩单行（2026-12-07 11:11 反馈）
-    const cap = vh * 0.92;
-    const sumMin = cellMinsPx.reduce((a, b) => a + b, 0);
-    if (sumMin > cap) {
-      const k = cap / sumMin;
-      cellMinsPx = cellMinsPx.map((p) => Math.max(48, Math.round(p * k)));
-    }
+    // 溢出保护：Σ最小档 > 92% 列高时按比例收缩（引擎 shrinkMins，下限 48px，2026-12-07 11:11 反馈）
+    cellMinsPx = shrinkMins(cellMinsPx, vh);
     const cellImp = cells.map((c) => isFocusedCell(c, host));
     const shares = allocateMin(cellScores, cellMinsPx.map((p) => p / vh), cellImp);
     cells.forEach((cell, j) => {

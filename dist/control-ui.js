@@ -1,6 +1,7 @@
 import { defineControlUiPlugin, } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder } from "./hotkey.js";
 import { ICON_CSS, MASK_HEAD_HTML, renderIcon } from "./session-icon.js";
+import "./control-ui.css";
 const PREFS_KEY = "session-tiler.prefs.v1";
 const PINS_KEY = "session-tiler.pins.v1";
 const LAYOUT_ORDER = ["focus", "balance", "monitor"];
@@ -983,6 +984,21 @@ const MASK_CSS = [
     ".st-pmask.st-rich .st-pm-ntitle{font-size:15px}",
     ".st-pmask.st-rich .st-pm-nbody{flex:1 1 auto;max-height:none}",
     ".st-pmask.st-rich[data-state=\"idle\"] .st-pm-nmeta{font-size:11px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 60%,transparent)}",
+    /* ---- REQ-20261207 v2.1 四象限补全：窄竖条 st-richv（宽<220 高≥320）——纵向填满无空白 ---- */
+    ".st-pmask.st-richv .st-pm-head{flex-wrap:wrap;row-gap:2px}",
+    ".st-pmask.st-richv .st-pm-name{white-space:normal;word-break:break-all;font-size:12px}",
+    ".st-pmask.st-richv .st-pm-hotkey{display:none}",
+    ".st-pmask.st-richv .st-pm-ntitle{font-size:14px}",
+    ".st-pmask.st-richv .st-pm-nbody{flex:1 1 auto;max-height:none}",
+    ".st-pmask.st-richv .st-pm-nmeta{margin-top:auto}",
+    ".st-pmask.st-richv .st-pm-naction{display:none}",
+    /* ---- 扁横条 st-h（高<110 且宽≥480）——单行横排，一行装下全部关键数据 ---- */
+    ".st-pmask.st-h{flex-direction:row;align-items:center;gap:10px;padding:6px 12px;justify-content:flex-start}",
+    ".st-pmask.st-h .st-pm-head{border-bottom:none;padding:0;min-height:0;flex:0 1 auto;min-width:0}",
+    ".st-pmask.st-h .st-pm-ntitle{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".st-pmask.st-h .st-pm-nmeta{flex:0 0 auto}",
+    ".st-pmask.st-h .st-pm-naction{flex:0 0 auto}",
+    ".st-pmask.st-h .st-pm-nbody,.st-pmask.st-h .st-pm-bar,.st-pmask.st-h .st-pm-user,.st-pmask.st-h .st-pm-sep{display:none!important}",
 ].join("\n");
 const maskRuntime = { styleEl: null, layer: null, tickTimer: null, panes: new Map(), hoverMask: null, onMove: null };
 function clipText(t, n) {
@@ -1037,12 +1053,13 @@ function maskStateOf(s, paneWidth, area, paneHeight = 0) {
     const tier = paneWidth < 220 ? 0 : paneWidth < 316 ? 1 : 2;
     // 空间档位（REQ-20261207 v2）：高度参与内容密度——大格富通知卡填满，消除下部空白浪费
     const rich = paneHeight >= 320 && paneWidth >= 316;
+    const richV = !rich && paneHeight >= 320 && paneWidth < 220;
     const now = Date.now();
     const when = s ? relativeTime(s) : "";
     // 状态时长（P1 通知卡语义）：work=本地记录的运行起点；reply/waityou/err/idle=最后活跃距今
     const activityMs = s ? (s.lastActivityAt ?? s.updatedAt ?? s.lastAssistantMessage?.timestamp ?? 0) : 0;
     const waitMin = activityMs > 0 ? Math.max((now - activityMs) / 60000, 0) : 0;
-    const base = { tier, area, when, rich };
+    const base = { tier, area, when, rich, richV };
     if (!s)
         return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲", lastUser: "", preview: "", unread: false, ntitle: NTITLES.idle, body: "", actionHint: "", durMin: 0, durCapLabel: "闲置", ratio: 0, level: "neutral", ...base };
     const working = s.hasActiveRun === true || s.status === "running" || s.status === "queued";
@@ -1098,8 +1115,10 @@ function renderMask(mp, s, st, paneTitle, hotkey) {
     if (time)
         time.textContent = st.when || st.meta;
     const hk = mp.mask.querySelector(".st-pm-hotkey");
-    if (hk)
+    if (hk) {
         hk.textContent = hotkey;
+        hk.style.display = st.richV ? "none" : "";
+    }
     /* 指令区（rich 档）：lastMessagePreview（空则隐藏，不留空壳） */
     const userEl = mp.mask.querySelector(".st-pm-user");
     const sepEl = mp.mask.querySelector(".st-pm-sep");
@@ -1204,6 +1223,11 @@ function maskTick(host) {
         const compact = r.height < 110;
         mp.mask.classList.toggle("st-compact", compact);
         mp.mask.classList.toggle("st-tier0", compact || st.tier === 0);
+        /* REQ-20261207 v2.1 四象限形态：扁横条→单行横排（st-h）；窄竖条→纵排填满（st-richv，元数据底锚+热键隐藏） */
+        const horizontal = compact && r.width >= 480;
+        const richV = !compact && r.height >= 320 && r.width < 220;
+        mp.mask.classList.toggle("st-h", horizontal);
+        mp.mask.classList.toggle("st-richv", richV);
         mp.mask.style.left = r.left + "px";
         mp.mask.style.top = r.top + "px";
         mp.mask.style.width = r.width + "px";
@@ -1244,14 +1268,15 @@ function isFocusedCell(el, host) {
     const s = matchSessionByTitle(host, paneSessionTitle(el));
     return el.classList.contains("chat-split-view__cell--active") || (!!s && s.key === host.sessions.selectedKey);
 }
-/** 动态最小高度（px，demo minShareOf 同源）：聚焦 300 / 有状态数据(工作|未读) 88 / 纯闲置 52 */
+/** 动态最小高度（px）：聚焦 300 / 有状态数据(工作|未读) 132（头部+标题+两行正文+元数据+条完整可见）/ 纯闲置 96。
+    2026-12-07 11:11 小M 反馈：88/52 档压缩太极限，蒙版数据显示不全 → 抬高。 */
 function minHOf(el, host) {
     if (isFocusedCell(el, host))
         return 300;
     const s = matchSessionByTitle(host, paneSessionTitle(el));
     if (s && (isActive(s) || s.unread === true))
-        return 88;
-    return 52;
+        return 132;
+    return 96;
 }
 /** 带逐项硬下限的零和分配（workspace-tiler 同源）：先按 minRatios 保底，剩余只分给
     important 格（score^0.6 幂分配）；保底总和超限时按比例收缩（窗格无限多的物理约束）。 */
@@ -1290,7 +1315,14 @@ function balanceTick(host) {
         // 聚焦抢占（REQ-20261207 v2）：非聚焦格（含工作/未读）只保最小蒙版档；聚焦格按 score^0.6 抢剩余；列结构冻结不动
         const cells = [...col.querySelectorAll(":scope > .chat-split-view__cell")];
         const cellScores = cells.map((c) => cellScoreOf(c, host));
-        const cellMinsPx = cells.map((c) => minHOf(c, host));
+        let cellMinsPx = cells.map((c) => minHOf(c, host));
+        // 溢出保护：Σ最小档 > 92% 列高时按比例收缩（下限 48px），避免列尾格被裁剪只剩单行（2026-12-07 11:11 反馈）
+        const cap = vh * 0.92;
+        const sumMin = cellMinsPx.reduce((a, b) => a + b, 0);
+        if (sumMin > cap) {
+            const k = cap / sumMin;
+            cellMinsPx = cellMinsPx.map((p) => Math.max(48, Math.round(p * k)));
+        }
         const cellImp = cells.map((c) => isFocusedCell(c, host));
         const shares = allocateMin(cellScores, cellMinsPx.map((p) => p / vh), cellImp);
         cells.forEach((cell, j) => {

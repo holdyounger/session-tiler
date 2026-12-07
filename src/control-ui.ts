@@ -1409,7 +1409,8 @@ function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, pa
   const nmeta = mp.mask.querySelector<HTMLElement>(".st-pm-nmeta");
   if (nmeta) nmeta.textContent = st.durCapLabel + " " + fmtDur(st.durMin) + (st.unread ? " · 有未读消息" : "");
   const barFill = mp.mask.querySelector<HTMLElement>(".st-pm-bar-fill");
-  if (barFill) { barFill.style.width = Math.max(4, Math.round(st.ratio * 100)) + "%"; barFill.dataset.level = st.level; }
+  /* P1B：切换安静窗（1s）内跳过强度条样式写入——每 tick 触发 width/bg 400ms 过渡是切换期过渡泛滥源之一 */
+  if (barFill && Date.now() >= switchQuietUntil) { barFill.style.width = Math.max(4, Math.round(st.ratio * 100)) + "%"; barFill.dataset.level = st.level; }
   const action = mp.mask.querySelector<HTMLElement>(".st-pm-naction");
   if (action) action.textContent = st.actionHint;
 }
@@ -1654,26 +1655,43 @@ function startHotkeyLayer(host: ControlUiHost): () => void {
   return () => document.removeEventListener("keydown", onKeyDown, { capture: true });
 }
 
-function startLayoutAnimCss(): (() => void) | null {
+/** 布局动画 CSS 层（export 供测试：hidden 门控豁免接线） */
+export function startLayoutAnimCss(): (() => void) | null {
   if (document.getElementById("st-layout-anim-css")) return null;
   const styleEl = document.createElement("style");
   styleEl.id = "st-layout-anim-css";
   styleEl.textContent = LAYOUT_ANIM_CSS;
   document.head.append(styleEl);
-  /* 可见性感知：后台 tab 渲染冻结（rAF 停），过渡无法展示且切回前台积压跳变——hidden 时全局禁用，立即落位 */
+  /* 可见性感知：后台 tab 渲染冻结（rAF 停），过渡无法展示且切回前台积压跳变——hidden 时全局禁用，立即落位
+     P1C（2026-12-07 切换卡顿专项）：加活跃豁免——窗口持有焦点（遮挡误判/临时遮挡）时保留过渡，
+     仅「hidden 且失焦」才禁（focus/blur 同步重评；后台落位防重放语义不变） */
   const root = document.documentElement;
-  const sync = () => root.classList.toggle("st-page-hidden", document.hidden);
+  const sync = () => root.classList.toggle("st-page-hidden", hiddenGateActive(document.hidden, document.hasFocus()));
   document.addEventListener("visibilitychange", sync);
+  window.addEventListener("focus", sync);
+  window.addEventListener("blur", sync);
   sync();
   return () => {
     styleEl.remove();
     document.removeEventListener("visibilitychange", sync);
+    window.removeEventListener("focus", sync);
+    window.removeEventListener("blur", sync);
     root.classList.remove("st-page-hidden");
   };
 }
 
+/** P1C 门控判定（export 供测试）：hidden 且失焦才全局禁过渡；hidden+有焦点=遮挡误判/临时遮挡，保留动画 */
+export function hiddenGateActive(hidden: boolean, hasFocus: boolean): boolean {
+  return hidden && !hasFocus;
+}
+
 /* ---- 格级调衡独立层（REQ-20261207 修复：原寄生在 maskTick 末尾，蒙版关闭时 if(!layer) return 导致调衡整条死链）---- */
-function startBalanceLayer(host: ControlUiHost): () => void {
+/* P1B（2026-12-07 切换卡顿专项）：切换安静窗——pointerdown 落点后 ~1s 内 maskTick 跳过强度条样式写入，
+   削减切换窗口期的并发过渡与样式抖动（取证：单次切换 ~46 个 transition 事件并发） */
+let switchQuietUntil = 0;
+
+/** 格级调衡层（export 供测试）：500ms interval 兜底 + P1A 选择变化即时跟随 */
+export function startBalanceLayer(host: ControlUiHost): () => void {
   const tick = () => {
     try {
       balanceTick(host);
@@ -1681,9 +1699,26 @@ function startBalanceLayer(host: ControlUiHost): () => void {
       /* 宿主 DOM 变化窗口期静默，下一轮恢复 */
     }
   };
-  const timer = window.setInterval(tick, 500);
+  /* P1A（2026-12-07 切换卡顿专项）：选择变化即时跟随——宿主 SolidJS 委托 pointerdown 更新 --active 类，
+     原实现只等 500ms interval 才调衡（活页实测点击→grow 写入 844ms/682ms）。
+     60ms 单发延迟：等宿主委托完成类转移再调衡；快捷键路径的合成 pointerdown 同样命中。 */
+  let follow: ReturnType<typeof setTimeout> | undefined;
+  const onCellPointer = (ev: Event) => {
+    const t = ev.target;
+    if (!(t instanceof Element) || !t.closest(".chat-split-view__cell")) return;
+    if ((ev as PointerEvent).button > 0) return; // 与 BUG2 守卫同口径：仅左键激活语义
+    switchQuietUntil = Date.now() + 1000; // P1B：切换后 1s 安静窗
+    clearTimeout(follow);
+    follow = setTimeout(tick, 60);
+  };
+  document.addEventListener("pointerdown", onCellPointer, { capture: true });
+  const timer = setInterval(tick, 500);
   tick();
-  return () => window.clearInterval(timer);
+  return () => {
+    clearInterval(timer);
+    clearTimeout(follow);
+    document.removeEventListener("pointerdown", onCellPointer, { capture: true });
+  };
 }
 
 function startMaskLayer(host: ControlUiHost): () => void {

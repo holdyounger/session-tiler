@@ -1602,11 +1602,12 @@ function startHotkeyLayer(host: ControlUiHost): () => void {
   const deps: HotkeyDeps = {
     // 空间槽位现算：布局变化（split/close）自动跟随，布局不变编号不变
     getSlot: (n: number) => spatialSlots(host)[n - 1] ?? null,
-    // 聚焦窗格实际实现：宿主选中态切换（sessions.open 官方语义），蒙版/调衡 tick 自动跟随呈现
+    // 聚焦窗格实际实现：原生窗格激活——宿主 cell 以 SolidJS 委托事件监听 pointerdown/focusin
+    // → onFocusPane(paneId)（切 activePaneId，会话留在自己窗格），蒙版/调衡 tick 自动跟随呈现。
+    // 不可用 sessions.open：那是 navigate 语义，会把目标会话拉进当前激活窗格
+    // （2026-12-07 小M 报「快捷键把目标 session 切进当前窗格」巨型 BUG 的根因）。
     activatePane: (el: HTMLElement) => {
-      const s = resolvePaneSession(host, el); // 粘滞回退：中间态不再误开模糊 first match 会话
-      if (s) openMain(host, s);
-      else el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     },
   };
   const onKeyDown = (ev: KeyboardEvent) => {

@@ -24,6 +24,9 @@
     "entry": "dist/control-ui/539c4c0121784bedd59bfcb024102584bb3e64e7c8c8af82c669dfea8c42e1f3/index.js",
     "styles": [
       "dist/control-ui/539c4c0121784bedd59bfcb024102584bb3e64e7c8c8af82c669dfea8c42e1f3/index.css"
+    "entry": "dist/control-ui/a0171aa32f01be88027befc9b5c5dee15b01d862f33316839323046336ef07a3/index.js",
+    "styles": [
+      "dist/control-ui/a0171aa32f01be88027befc9b5c5dee15b01d862f33316839323046336ef07a3/index.css"
     ]
   },
   "contracts": {

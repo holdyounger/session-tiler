@@ -1424,6 +1424,17 @@ export function fmtDur(m: number): string {
   return Math.floor(m / 1440) + " 天 " + Math.floor((m % 1440) / 60) + " 时";
 }
 
+/* P1D 骨架模板：蒙版创建与几何跟随补挂共用同一 DOM 结构（renderMask/renderIcon 按 class 查询） */
+const MASK_PANE_HTML =
+  MASK_HEAD_HTML +
+  '<div class="st-pm-user" style="display:none"></div>' +
+  '<div class="st-pm-sep" style="display:none"></div>' +
+  '<div class="st-pm-ntitle"></div>' +
+  '<div class="st-pm-nbody"></div>' +
+  '<div class="st-pm-nmeta"></div>' +
+  '<div class="st-pm-bar"><div class="st-pm-bar-fill"></div></div>' +
+  '<div class="st-pm-naction"></div>';
+
 function maskTick(host: ControlUiHost): void {
   const layer = maskRuntime.layer;
   if (!layer) return;
@@ -1459,18 +1470,7 @@ function maskTick(host: ControlUiHost): void {
       const mask = document.createElement("div");
       mask.className = "st-pmask";
       mask.setAttribute("aria-hidden", "true");
-      mask.innerHTML =
-        MASK_HEAD_HTML +
-        '<div class="st-pm-user" style="display:none"></div>' +
-        '<div class="st-pm-sep" style="display:none"></div>' +
-        '<div class="st-pm-ntitle"></div>' +
-        '<div class="st-pm-nbody"></div>' +
-        '<div class="st-pm-nmeta"></div>' +
-        '<div class="st-pm-bar"><div class="st-pm-bar-fill"></div></div>' +
-        '<div class="st-pm-naction"></div>';
-        '<div class="st-pm-nmeta"></div>' +
-        '<div class="st-pm-bar"><div class="st-pm-bar-fill"></div></div>' +
-        '<div class="st-pm-naction"></div>';
+      mask.innerHTML = MASK_PANE_HTML;
       layer.append(mask);
       mp = { el, mask, sig: "", icoEl: mask.querySelector<HTMLElement>(".st-pm-ico")!, lastIconSig: "" };
       maskRuntime.panes.set(el, mp);
@@ -1516,6 +1516,58 @@ function maskTick(host: ControlUiHost): void {
     maskRuntime.list.update(entries);
   }
   // balanceTick 已解耦至独立 balance-layer（蒙版关闭时调衡不再死链）
+}
+
+/* P1D（2026-12-07 切换流畅度）：动画期间蒙版几何逐帧跟随。
+   maskTick 500ms 一跳 → 窗格 320ms 过渡期间蒙版几何陈旧后瞬移（小M 实测「不流畅」主视觉源）。
+   只同步：存在性（active 摘除/骨架补挂）+ 几何 + 形态类；内容仍由 500ms tick 全量更新（骨架 sig="" 必触发下一 tick 渲染）。 */
+export function maskGeometrySync(): void {
+  const layer = maskRuntime.layer;
+  if (!layer) return;
+  const panes = findChatPanes();
+  const seen = new Set<HTMLElement>();
+  const rects = panes.map((el) => ({ el, r: el.getBoundingClientRect(), active: el.classList.contains("chat-split-view__cell--active") }));
+  for (const { el, r, active } of rects) {
+    seen.add(el);
+    let mp = maskRuntime.panes.get(el);
+    if (active) {
+      if (mp) {
+        mp.mask.remove();
+        maskRuntime.panes.delete(el);
+      }
+      continue;
+    }
+    if (!mp) {
+      const mask = document.createElement("div");
+      mask.className = "st-pmask";
+      mask.setAttribute("aria-hidden", "true");
+      mask.innerHTML = MASK_PANE_HTML;
+      layer.append(mask);
+      mp = { el, mask, sig: "", icoEl: mask.querySelector<HTMLElement>(".st-pm-ico")!, lastIconSig: "" };
+      maskRuntime.panes.set(el, mp);
+    }
+    const compact = r.height < 110;
+    const horizontal = compact && r.width >= 480;
+    const richV = !compact && r.height >= 320 && r.width < 220;
+    mp.mask.classList.toggle("st-compact", compact);
+    mp.mask.classList.toggle("st-h", horizontal);
+    mp.mask.classList.toggle("st-richv", richV);
+    mp.mask.style.left = r.left + "px";
+    mp.mask.style.top = r.top + "px";
+    mp.mask.style.width = r.width + "px";
+    mp.mask.style.height = r.height + "px";
+  }
+  for (const [el, mp] of [...maskRuntime.panes]) {
+    if (!seen.has(el) || !el.isConnected) {
+      mp.mask.remove();
+      maskRuntime.panes.delete(el);
+    }
+  }
+}
+
+/** 测试辅助：当前悬挂蒙版的窗格元素（与 maskRuntime.panes 同源） */
+export function maskedPaneEls(): HTMLElement[] {
+  return [...maskRuntime.panes.keys()];
 }
 
 /* ---- 格级自动调衡（零和 flex-grow，位置冻结）----
@@ -1721,7 +1773,8 @@ export function startBalanceLayer(host: ControlUiHost): () => void {
   };
 }
 
-function startMaskLayer(host: ControlUiHost): () => void {
+/** 蒙版层（export 供测试：P1D 几何跟随接线） */
+export function startMaskLayer(host: ControlUiHost): () => void {
   const prefs = loadJson<MaskPrefs>(MASK_KEY, { enabled: true });
   if (!prefs.enabled || maskRuntime.styleEl) return () => {};
   const styleEl = document.createElement("style");
@@ -1744,6 +1797,37 @@ function startMaskLayer(host: ControlUiHost): () => void {
   };
   maskRuntime.tickTimer = window.setInterval(tick, 500);
   tick();
+  /* P1D：切换动画期间蒙版几何逐帧跟随（rAF 环；隐藏 tab rAF 停 → 500ms tick 兜底不受影响） */
+  let followRaf = 0;
+  let followUntil = 0;
+  const followLoop = () => {
+    try {
+      maskGeometrySync();
+    } catch {
+      /* 窗格结构变化窗口期静默，下一帧恢复 */
+    }
+    if (Date.now() < followUntil) followRaf = requestAnimationFrame(followLoop);
+    else followRaf = 0;
+  };
+  const kickFollow = () => {
+    followUntil = Date.now() + 700;
+    if (!followRaf) followRaf = requestAnimationFrame(followLoop);
+  };
+  const onCellPointerFollow = (ev: Event) => {
+    const t = ev.target;
+    if (!(t instanceof Element) || !t.closest(".chat-split-view__cell")) return;
+    if ((ev as PointerEvent).button > 0) return; // 与 BUG2 守卫同口径：仅左键激活语义
+    kickFollow();
+  };
+  const onLayoutTransition = (ev: Event) => {
+    const te = ev as TransitionEvent;
+    if (te.propertyName !== "flex-grow" && te.propertyName !== "width") return;
+    const t = ev.target;
+    if (!(t instanceof Element) || !t.closest(".chat-split-view__cell,.chat-split-view__column")) return;
+    kickFollow();
+  };
+  document.addEventListener("pointerdown", onCellPointerFollow, { capture: true });
+  document.addEventListener("transitionrun", onLayoutTransition, { capture: true });
   void balanceTick; // 调衡已解耦至独立层（balance-layer），此处不再重复驱动
   // hover 退霜：蒙版与窗格无 DOM 关系，用 elementFromPoint 反查（节流 80ms）
   let lastMove = 0;
@@ -1772,6 +1856,10 @@ function startMaskLayer(host: ControlUiHost): () => void {
     maskRuntime.hoverMask = null;
     if (maskRuntime.tickTimer != null) window.clearInterval(maskRuntime.tickTimer);
     maskRuntime.tickTimer = null;
+    if (followRaf) cancelAnimationFrame(followRaf);
+    followRaf = 0;
+    document.removeEventListener("pointerdown", onCellPointerFollow, { capture: true });
+    document.removeEventListener("transitionrun", onLayoutTransition, { capture: true });
     for (const [, mp] of maskRuntime.panes) mp.mask.remove();
     maskRuntime.panes.clear();
     maskRuntime.list?.dispose(); // 列表徽章：断开 observer + 摘除全部徽章 + 移除样式

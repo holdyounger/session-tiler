@@ -1,5 +1,6 @@
 import { defineControlUiPlugin, } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder } from "./hotkey.js";
+import { ICON_CSS, MASK_HEAD_HTML, renderIcon } from "./session-icon.js";
 import "./control-ui.css";
 const PREFS_KEY = "session-tiler.prefs.v1";
 const PINS_KEY = "session-tiler.pins.v1";
@@ -971,6 +972,9 @@ const MASK_CSS = [
     /* 徽章（保留语义徽章能力） */
     ".st-badge{font-size:10px;line-height:1.4;padding:2px 6px;border-radius:var(--radius-sm,4px);background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 8%,transparent);color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 72%,transparent);white-space:nowrap;font-variant-numeric:tabular-nums}",
     ".st-badge.work{background:color-mix(in srgb,#4caf50 16%,transparent);color:color-mix(in srgb,#4caf50 80%,var(--chat-text,var(--text,#e4e6ea)))}",
+    /* 身份 icon（方案 A：标题哈希色 + 字形 tile · session-icon-proposal v1.0）：蒙版唯一的「身份维度」锚点，
+       tier0 名称归零时仍可指认（§1 根因链）。CSS 与渲染算法在 src/session-icon.ts。 */
+    ICON_CSS,
     ".st-badge.err{background:color-mix(in srgb,#ef5350 16%,transparent);color:color-mix(in srgb,#ef5350 78%,var(--chat-text,var(--text,#e4e6ea)))}",
     /* ---- REQ-20261207 v2 蒙版空间自适应（rich 档：高≥320 且宽≥316）----
        指令区 + 输出区 flex 填满消除下部空白；idle 态无内容数据 → 垂直居中大状态排版；置底保证覆盖 tier 截断规则 */
@@ -1171,7 +1175,7 @@ function maskTick(host) {
             mask.className = "st-pmask";
             mask.setAttribute("aria-hidden", "true");
             mask.innerHTML =
-                '<div class="st-pm-head"><span class="st-pm-dot"></span><span class="st-pm-name"></span><span class="st-pm-hotkey"></span><span class="st-pm-time"></span></div>' +
+                MASK_HEAD_HTML +
                     '<div class="st-pm-user" style="display:none"></div>' +
                     '<div class="st-pm-sep" style="display:none"></div>' +
                     '<div class="st-pm-ntitle"></div>' +
@@ -1183,8 +1187,9 @@ function maskTick(host) {
                 '<div class="st-pm-bar"><div class="st-pm-bar-fill"></div></div>' +
                 '<div class="st-pm-naction"></div>';
             layer.append(mask);
-            mp = { el, mask, sig: "" };
+            mp = { el, mask, sig: "", icoEl: mask.querySelector(".st-pm-ico"), lastIconSig: "" };
             maskRuntime.panes.set(el, mp);
+            renderIcon(mp, s, title); // 身份 icon：建格渲染一次（§5.6）；此后仅签名变化才写
         }
         const r = el.getBoundingClientRect();
         const st = maskStateOf(s, paneWidth, area, r.height);
@@ -1196,6 +1201,7 @@ function maskTick(host) {
             mp.sig = sig;
             renderMask(mp, s, st, title, hotkey);
         }
+        renderIcon(mp, s, title); // 独立签名 hue:glyph 幂等：热路径仅字符串比对，签名不变零 DOM 写入（§5.6）
         const compact = r.height < 110;
         mp.mask.classList.toggle("st-compact", compact);
         mp.mask.classList.toggle("st-tier0", compact || st.tier === 0);

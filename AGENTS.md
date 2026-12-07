@@ -61,34 +61,8 @@ node tests/run-all.mjs                        # 实验室回归 harness（worksp
 
 - 布局循环顺序等 UX 规格决策（OBS-01 待仲裁项）→ 先问小M
 - plugin API compat 下限变更（当前 `>=2026.11.10`）→ 先问小M
+## 多 session 并发协作（2026-12-07）
 
-## 多 session 并发协作规范（2026-12-07 固化）
-
-> 背景：多个 AI session 同时在本仓库工作（布局/蒙版/部署等多线并行）。git 原生支持多分支多人并发提交——**任何并发问题优先用 git 机制解决**，禁止用文件级操作（rsync/cp 覆盖工作区）绕过 git。
-> 案例：2026-12-05~06 三次踩踏（迁移 rsync 覆盖未提交改动、切分支吞掉他人 WIP、cherry-pick 等价内容重复）——全部可用下列规则避免。
-
-### 原则
-
-1. **工作区是共享资源，commit 是私有边界。** 未提交的改动不属于任何人——想让自己的改动安全，第一件事是 commit 到自己的分支（WIP commit 合法且 encouraged，验收时 squash）。
-2. **git 语义优先。** 迁移/同步/备份走 fetch/merge/push/bundle/tar（全仓库级），**禁止 rsync/cp 覆盖已 git 管理的工作区**（文件级同步会把别人的未提交改动抹掉且无历史可恢复）。
-3. **动工前三查**：`git status`（工作区归属——有别人的未提交改动就先让它 commit 或 stash）、`git branch --show-current`（我在谁的分支上）、`git log --oneline -3`（HEAD 在哪）。
-4. **commit 前一核对**：`git diff HEAD --stat` 核对本次提交内容——发现混入他人改动时，只 `git add` 自己的 hunk（`git add -p`）。
-5. **commit message 带会话标识**：`[sess:<短id>]` 前缀或尾注，可追溯归属（如 `wip(P1)[sess:0a501]`）。
-
-### 并发冲突恢复三招（按序尝试）
-
-| 场景 | 恢复手段 |
-| --- | --- |
-| 自己的未提交改动被切分支/同步覆盖 | `git reflog` 找 checkout 前位置 + `git fsck --lost-found` 找悬空 blob；或从 tar/Bundle 备份恢复 |
-| commit 落错了分支 | `git cherry-pick <hash>` 摘到正确分支；原分支合并时 git 对等价内容通常无冲突 |
-| 与远端/他人分叉 | `git pull --rebase`；内容等价的重复 commit 在 merge 时 git 自动跳过 |
-
-### 进阶（可选，大改动隔离）
-
-- 大规模/长周期改动用 `git worktree add ../st-<topic> <branch>` 独立工作目录（共享 .git 对象库，零克隆成本）；node_modules 可 symlink 主工作区的。
-- 文件级全量备份（tar/rsync 到仓库外）作为**灾难兜底**保留，但不可作为日常同步手段。
-
-### 与现有纪律的关系
-
-- 「改动留工作区由小M验收」不变——但**验收对象是 commit 后的分支**（WIP commit 后仍可在 squash 时重写message/精简内容），不再以裸工作区为交付形态（裸工作区在多 session 下无归属保护）。
-- 分支优先纪律不变；本规范是其在多 session 场景下的细化。
+> 多 session 并发 git 协作纪律已固化到**全局** workspace AGENTS.md（🤝 多 session 并发协作纪律，2026-12-07）——原则/三查一核对/恢复三招/worktree 进阶以全局版为准。
+> 本仓库要点回顾：工作区共享、commit 是私有边界（WIP commit 合法，验收 squash）；**禁止 rsync/cp 覆盖 git 工作区**；commit message 带 `[sess:<短id>]` 标识。
+> 首发案例（三次踩踏复盘）保留在 git 历史：commit 445b32c 的 diff。

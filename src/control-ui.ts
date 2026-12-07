@@ -6,6 +6,7 @@ import {
   type ControlUiViewContext,
 } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder, type HotkeyDeps, type HotkeySlot } from "./hotkey.js";
+import { startUserRailLayer } from "./user-rail.js";
 import { activeDescendants, isBusyRow, type SubBusyRow } from "./session-state.js";
 import { ICON_CSS, MASK_HEAD_HTML, identOf, renderIcon, startListBadgeLayer, type ListBadgeRuntime } from "./session-icon.js";
 import { assignByTitles, matchRowsByTitle, sessionTitle, type PaneAssign, type PaneBind } from "./pane-match.js";
@@ -1852,6 +1853,9 @@ export default defineControlUiPlugin({
 
     // 窗格快捷键（Ctrl+Alt+1..9 空间坐标聚焦，REQ-20261207）
     const disposeHotkey = safeRegister("hotkey-layer", () => startHotkeyLayer(host)) ?? (() => {});
+
+    // 用户消息定位 tick：宿主 chat-position-rail 注入主题色 tick（REQ-20261207-user-msg-minimap，小M 18:12 拍板收敛版）
+    safeRegister("user-rail", () => startUserRailLayer()) ?? (() => {});
 
     // 会话右键动作：直接进副屏
     const disposeAction = safeRegister("action", () =>

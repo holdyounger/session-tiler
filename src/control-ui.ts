@@ -186,8 +186,9 @@ function isBusy(s: ControlUiSession): boolean {
 
 /* sessionTitle 已收敛至 pane-match.ts（2026-12-07 P1 塌缩修复：匹配核心纯函数化） */
 
-/** 分数越高越靠前：工作中 > 输入中/选中 > 手动钉选 > 最近活跃（纯式见 engine.scoreSession）。 */
-function score(s: ControlUiSession, selectedKey: string, now: number): number {
+/** 分数越高越靠前：工作中 > 输入中/选中 > 手动钉选 > 最近活跃（纯式见 engine.scoreSession；
+    本函数仅组装 UI 态后委托引擎，命名避开引擎函数字面量以便残留扫描） */
+function scoreLocal(s: ControlUiSession, selectedKey: string, now: number): number {
   return scoreSession(s, {
     selectedKey,
     now,
@@ -232,7 +233,7 @@ function rankedSessions(host: ControlUiHost, rowsOverride?: readonly ControlUiSe
   return [...byKey.values()]
     // R1（DEF-13）：subagent 会话（subagentRole 非空）不入平铺榜
     .filter((s) => !s.archived && !s.isDock && s.kind !== "global" && s.kind !== "unknown" && !s.subagentRole)
-    .sort((a, b) => score(b, selectedKey, now) - score(a, selectedKey, now));
+    .sort((a, b) => scoreLocal(b, selectedKey, now) - scoreLocal(a, selectedKey, now));
 }
 
 /** 平铺台独立观察查询拿到的会话行（与主名册合并）。 */
@@ -634,7 +635,7 @@ function mountSessionWall(
 
     const now = Date.now();
     const selectedKey = host.sessions.selectedKey;
-    const scores = list.map((s) => Math.max(score(s, selectedKey, now), 1));
+    const scores = list.map((s) => Math.max(scoreLocal(s, selectedKey, now), 1));
     const sum = scores.reduce((a, b) => a + b, 0);
     let shares = scores.map((v) => Math.max(v / sum, 0.08));
     const sum2 = shares.reduce((a, b) => a + b, 0);

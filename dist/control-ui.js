@@ -1,12 +1,18 @@
 import { defineControlUiPlugin, } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder } from "./hotkey.js";
+import { dragManualState, manualGate, enterManualLatch, clearManualLatch } from "./drag-manual.js";
 import { startUserRailLayer } from "./user-rail.js";
 import { activeDescendants, isBusyRow } from "./session-state.js";
 import { detectAskSignal } from "./ask-signal.js";
+import { extractPrevPoints, extractSteps, prevViewOf } from "./prev-extract.js";
 import { ICON_CSS, MASK_HEAD_HTML, identOf, renderIcon, startListBadgeLayer } from "./session-icon.js";
 import { assignByTitles, matchRowsByTitle, sessionTitle } from "./pane-match.js";
 import { ageStepOf, fadeHexColor, barLevelOf, barFillPct, BAR_WINDOW_MIN } from "./wait-fade.js";
 import "./control-ui.css";
+/* 引擎单源（2026-12-07）：纯引擎核心抽至 engine.ts——评分/零和分配/最小档/蒙版状态机一律走同源实现，
+   本文件只保留 DOM 解析与上下文组装薄包装；Docs demo 经 build:demo 消费同一引擎（window.STEngine）。 */
+import { allocateMin, fmtDur, maskStateOf, minHeightOf, recencyScore, relativeTime, scoreCell, scoreSession, shrinkMins, } from "./engine.js";
+export { fmtDur, maskStateOf }; // 准入测试（tests/mask-bind）经 control-ui 消费，保持原导入路径
 const PREFS_KEY = "session-tiler.prefs.v1";
 const PINS_KEY = "session-tiler.pins.v1";
 const LAYOUT_ORDER = ["focus", "balance", "monitor"];
@@ -69,6 +75,24 @@ function saveJson(key, value) {
         /* 隐私模式等场景下静默失败 */
     }
 }
+const MASK_ANIM_KEY = "session-tiler.mask-anim.v1";
+/** @brief 白名单解析：仅接受 "ping"，其余（含缺失/脏值）回落默认 breathe */
+export function parseMaskAnimStyle(raw) {
+    return raw === "ping" ? "ping" : "breathe";
+}
+function loadMaskAnimStyle() {
+    try {
+        const raw = window.localStorage.getItem(MASK_ANIM_KEY);
+        return parseMaskAnimStyle(raw ? JSON.parse(raw) : undefined);
+    }
+    catch {
+        return "breathe";
+    }
+}
+/** 蒙版层属性门控两套动画（CSS 按 data-st-anim 切换；层未建时静默，建层时再应用） */
+function applyMaskAnim() {
+    maskRuntime.layer?.setAttribute("data-st-anim", loadMaskAnimStyle());
+}
 /** R1（DEF-09）：非字符串脏成员过滤。 */
 function loadPins() {
     try {
@@ -108,38 +132,18 @@ function refreshSubBusy(host) {
 function isBusy(s) {
     return isBusyRow(s, subActiveCount);
 }
-/** R1（DEF-06）：时间戳合法性钳制——非法/未来时间戳不得得 recency 分。 */
-function recencyScore(s, now) {
-    const t = s.lastActivityAt ?? s.updatedAt ?? s.lastAssistantMessage?.timestamp ?? 0;
-    if (!Number.isFinite(t) || t <= 0)
-        return 0;
-    const ageMin = (now - t) / 60_000;
-    if (ageMin < 0)
-        return 0;
-    if (ageMin < 5)
-        return 20;
-    if (ageMin < 30)
-        return 12;
-    if (ageMin < 120)
-        return 6;
-    return 0;
-}
 /* sessionTitle 已收敛至 pane-match.ts（2026-12-07 P1 塌缩修复：匹配核心纯函数化） */
-/** 分数越高越靠前：工作中 > 输入中/选中 > 手动钉选 > 最近活跃。 */
-function score(s, selectedKey, now) {
-    let v = 0;
-    if (isBusy(s))
-        v += 100;
-    if (s.key === selectedKey)
-        v += 80;
-    if (state.typingKey === s.key && now - state.typingAt < 120_000)
-        v += 40;
-    if (state.pins.has(s.key))
-        v += 60;
-    if (s.unread)
-        v += 15;
-    v += recencyScore(s, now);
-    return v;
+/** 分数越高越靠前：工作中 > 输入中/选中 > 手动钉选 > 最近活跃（纯式见 engine.scoreSession；
+    本函数仅组装 UI 态后委托引擎，命名避开引擎函数字面量以便残留扫描） */
+function scoreLocal(s, selectedKey, now) {
+    return scoreSession(s, {
+        selectedKey,
+        now,
+        busy: isBusy(s),
+        pinned: state.pins.has(s.key),
+        typingKey: state.typingKey,
+        typingAt: state.typingAt,
+    });
 }
 /** R1（DEF-03）：roster 优先合并——extras 只回填名册缺失的展示字段，不覆盖既有行。 */
 function mergeExtraIntoRoster(rosterRow, extraRow) {
@@ -176,24 +180,10 @@ function rankedSessions(host, rowsOverride) {
     return [...byKey.values()]
         // R1（DEF-13）：subagent 会话（subagentRole 非空）不入平铺榜
         .filter((s) => !s.archived && !s.isDock && s.kind !== "global" && s.kind !== "unknown" && !s.subagentRole)
-        .sort((a, b) => score(b, selectedKey, now) - score(a, selectedKey, now));
+        .sort((a, b) => scoreLocal(b, selectedKey, now) - scoreLocal(a, selectedKey, now));
 }
 /** 平铺台独立观察查询拿到的会话行（与主名册合并）。 */
 let extraRows = [];
-/** R1（DEF-06）：时间非法不显示相对时间；负差值钳为 0。 */
-function relativeTime(s) {
-    const t = s.lastActivityAt ?? s.updatedAt ?? s.lastAssistantMessage?.timestamp;
-    if (!t || !Number.isFinite(t))
-        return "";
-    const diff = Math.max(0, Date.now() - t);
-    if (diff < 60_000)
-        return "刚刚";
-    if (diff < 3_600_000)
-        return `${Math.floor(diff / 60_000)} 分钟前`;
-    if (diff < 86_400_000)
-        return `${Math.floor(diff / 3_600_000)} 小时前`;
-    return `${Math.floor(diff / 86_400_000)} 天前`;
-}
 /* ------------------------------------------------------------------ */
 /* 布局动作（主位 / 副屏）                                              */
 /* ------------------------------------------------------------------ */
@@ -334,7 +324,21 @@ function mountTilerPage(container, context) {
         saveJson(PREFS_KEY, state.prefs);
         syncTools();
     };
-    tools.append(autoBtn, layoutBtn);
+    /* R2：askyou 动效样式切换按钮（雷达 ping / 底色呼吸，小M 15:17 两种并存用户自选） */
+    const animBtn = document.createElement("button");
+    const animLabel = { breathe: "askyou动效：呼吸", ping: "askyou动效：雷达" };
+    let maskAnim = loadMaskAnimStyle();
+    const syncAnim = () => {
+        animBtn.textContent = animLabel[maskAnim];
+        animBtn.title = "等待你决策（askyou）状态的提醒动效样式；默认呼吸，可切雷达 ping";
+    };
+    animBtn.onclick = () => {
+        maskAnim = maskAnim === "ping" ? "breathe" : "ping";
+        saveJson(MASK_ANIM_KEY, maskAnim);
+        applyMaskAnim();
+        syncAnim();
+    };
+    tools.append(autoBtn, layoutBtn, animBtn);
     head.append(h1, desc, tools);
     const grid = document.createElement("div");
     grid.className = "st-mosaic";
@@ -345,6 +349,7 @@ function mountTilerPage(container, context) {
     root.append(head, grid);
     container.append(root);
     syncTools();
+    syncAnim();
     // 密度自适应：侧边栏窄容器（~400px）自动切紧凑单列，主内容区保持马赛克网格
     const applyDensity = () => {
         const w = container.clientWidth || root.clientWidth || 1200;
@@ -532,7 +537,7 @@ function mountSessionWall(host, getSessions, opts) {
             .filter((s) => !!s);
         const now = Date.now();
         const selectedKey = host.sessions.selectedKey;
-        const scores = list.map((s) => Math.max(score(s, selectedKey, now), 1));
+        const scores = list.map((s) => Math.max(scoreLocal(s, selectedKey, now), 1));
         const sum = scores.reduce((a, b) => a + b, 0);
         let shares = scores.map((v) => Math.max(v / sum, 0.08));
         const sum2 = shares.reduce((a, b) => a + b, 0);
@@ -943,6 +948,19 @@ const LAYOUT_ANIM_CSS = [
     ".chat-split-view__cell.st-just-moved,.st-pane.st-just-moved{animation:st-breathe-ring 260ms cubic-bezier(.22,.8,.3,1)}",
     "@keyframes st-breathe-ring{from{outline-color:rgba(79,140,255,.45)}to{outline-color:transparent}}",
     "@media (prefers-reduced-motion: reduce){.st-balance-on .chat-split-view__cell,.st-pane,.chat-split-view__column{transition:none !important}.chat-split-view__cell.st-just-moved,.st-pane.st-just-moved{animation:none !important}}",
+    /* ---- V7 γ 单面（redesign-v7-mainline 同构）：steps 清单行 + prev 增量要点行 + ntitle 状态 accent ---- */
+    ".st-pm-nbody{display:flex;flex-direction:column;gap:6px;overflow:hidden;font-size:13px;line-height:1.65;color:rgba(228,230,234,.88)}",
+    ".st-pmask.st-tier0 .st-pm-nbody{font-size:12.5px;line-height:1.6}",
+    ".st-pm-nbody .st-step{display:flex;gap:8px;align-items:flex-start}",
+    ".st-pm-nbody .st-step .si{flex:none;font-size:12px;line-height:1.5}",
+    ".st-pm-nbody .st-step .sa{flex:1;min-width:0;font-weight:600}",
+    ".st-pm-nbody .st-step .sa .sd{margin-top:2px;font-size:10.5px;font-weight:400;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 55%,transparent)}",
+    ".st-pm-nbody .st-point{padding:4px 8px;border-left:3px solid var(--pt-c,transparent);background:color-mix(in srgb,var(--pt-c,transparent) 8%,transparent);border-radius:4px}",
+    ".st-pm-nbody .st-point .pt{display:block;font:9px ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--pt-c,#8a93a3);margin-bottom:2px}",
+    ".st-pm-nbody .st-point .px{font-size:12.5px}",
+    ".st-pm-nbody .tone-amber{--pt-c:#ffb74d}.st-pm-nbody .tone-green{--pt-c:#4caf50}.st-pm-nbody .tone-blue{--pt-c:#4f8cff}.st-pm-nbody .tone-red{--pt-c:#ef5350}.st-pm-nbody .tone-purple{--pt-c:#ab47bc}.st-pm-nbody .tone-teal{--pt-c:#26a69a}.st-pm-nbody .tone-gray{--pt-c:#8a93a3}",
+    ".st-pm-nbody .st-points-collapsed{font-size:11px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 55%,transparent)}",
+    ".st-pm-ntitle{border-left:3px solid var(--st-side,transparent);padding-left:9px;border-radius:3px;background:color-mix(in srgb,var(--st-side,transparent) 7%,transparent)}",
 ].join("\n");
 /** 布局变化呼吸反馈：变化的窗格 outline 微亮→消退（变化微呼吸，柔和档位伴生效果） */
 function markJustMoved(el) {
@@ -978,9 +996,10 @@ const MASK_CSS = [
     ".st-pmask[data-state=\"askyou\"]{--st-side:#ab47bc}",
     ".st-pmask[data-state=\"askyou\"] .st-pm-dot{background:#ab47bc;box-shadow:0 0 6px #ab47bc}",
     ".st-pmask[data-state=\"askyou\"] .st-pm-ntitle{color:#b869c6}",
-    ".st-pmask[data-state=\"askyou\"]::after{content:\"\";position:absolute;inset:0;background:#ab47bc;opacity:.08;pointer-events:none;animation:stAskBreathe 2.8s ease-in-out infinite}",
-    "@keyframes stAskBreathe{0%,100%{opacity:.08}50%{opacity:.28}}",
-    "@media (prefers-reduced-motion: reduce){.st-pmask[data-state=\"askyou\"]::after{animation:none;opacity:.18}}",
+    "#st-mask-layer:not([data-st-anim=\"ping\"]) .st-pmask[data-state=\"askyou\"]::after{content:\"\";position:absolute;inset:0;background:#ab47bc;opacity:.08;pointer-events:none;animation:stAskBreathe 2.8s ease-in-out infinite}",
+    "#st-mask-layer[data-st-anim=\"ping\"] .st-pmask[data-state=\"askyou\"] .st-pm-ring{border-color:#ab47bc;animation:stAskPing 1.6s cubic-bezier(.22,.8,.3,1) infinite}",
+    "@keyframes stAskPing{0%{transform:scale(.5);opacity:.95}70%{opacity:.35}100%{transform:scale(3.5);opacity:0}}",
+    "@media (prefers-reduced-motion: reduce){#st-mask-layer:not([data-st-anim=\"ping\"]) .st-pmask[data-state=\"askyou\"]::after{animation:none;opacity:.18}#st-mask-layer[data-st-anim=\"ping\"] .st-pmask[data-state=\"askyou\"] .st-pm-ring{animation:none}}",
     /* hover 退霜：整板透明度降低露出窗格原内容 */
     ".st-pmask.st-hover{opacity:.28;transition-delay:0ms}",
     ".st-pmask{transition:opacity 220ms cubic-bezier(.22,.8,.3,1)}",
@@ -988,7 +1007,8 @@ const MASK_CSS = [
     "@media (prefers-reduced-motion: reduce){.st-pmask{transition:none!important}}",
     /* 头部 */
     ".st-pm-head{flex:0 0 auto;display:flex;align-items:center;gap:6px;min-height:26px;padding:5px 8px;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent)}",
-    ".st-pm-dot{flex:none;width:8px;height:8px;border-radius:50%;background:rgba(127,127,127,.5)}",
+    ".st-pm-dot{flex:none;position:relative;width:8px;height:8px;border-radius:50%;background:rgba(127,127,127,.5)}",
+    ".st-pm-ring{position:absolute;inset:-3px;border-radius:50%;border:2px solid transparent;opacity:0;pointer-events:none}",
     ".st-pmask[data-state=\"work\"] .st-pm-dot{background:var(--st-dot,#4caf50);box-shadow:0 0 6px #4caf50}",
     ".st-pmask[data-state=\"err\"] .st-pm-dot{background:var(--st-dot,#ef5350)}",
     ".st-pmask[data-state=\"waityou\"] .st-pm-dot{background:var(--st-dot,#ffb74d)}",
@@ -1069,9 +1089,6 @@ export function suppressNonPrimaryPanePointer(e) {
     const t = e.target;
     if (t?.closest?.(".chat-split-view__cell"))
         e.stopPropagation();
-}
-function clipText(t, n) {
-    return t.length > n ? t.slice(0, n) + "…" : t;
 }
 /** 窗格根探测：宿主拆分视图的 cell 直选；降级——含窗格内部标记的最近 cell 祖先。 */
 function findChatPanes() {
@@ -1170,104 +1187,8 @@ export function resolvePaneSession(host, el) {
         return (host.sessions.rows ?? []).find((r) => r.key === bk) ?? null;
     return null;
 }
-/* 运行起点本地记录：宿主不提供 run start 时刻，首次观测到 working 即近似起点（刷新后重算，已知限制） */
-const runStartAt = new Map();
-const DUR_CAPS = { WAIT: 30, RUN: 10, ERR: 60, IDLE: 480 };
-/* 文案池（小M 2026-12-07 13:08：不挂 Agent 名，直接短语化；同义多变但按会话 key 哈希取词，同会话稳定不闪变） */
-const TITLE_POOLS = {
-    reply: ["已回复你的问题", "有新回复等你查看", "给你回了消息"],
-    waityou: ["等你下一步指示", "等你发话", "停在你这里", "轮到你输入了"],
-    err: ["任务执行失败"],
-    askyou: ["等你选择", "挂着问题等你答", "需要你拍板"],
-    work: ["正在执行任务"],
-    waitsub: ["子任务执行中"],
-    idle: ["空闲会话"],
-};
-/** 按会话 key 稳定哈希取词（同会话恒定，跨会话有多样性） */
-function pickTitle(key, s) {
-    const pool = TITLE_POOLS[key];
-    if (pool.length === 1)
-        return pool[0];
-    let h = 0;
-    for (const ch of s?.key ?? "")
-        h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    return pool[h % pool.length];
-}
-/** 导出供准入测试；paneHeight 供 rich 空间密度档（REQ-20261207 v2） */
-export function maskStateOf(s, paneWidth, area, subCount = 0, paneHeight = 0, askPending = false) {
-    // 密度档位按窗格「宽度」判定（窄而高的窗格也要用完整布局填满高度，2026-12-05 蒙版空白修复）
-    const tier = paneWidth < 220 ? 0 : paneWidth < 316 ? 1 : 2;
-    // 空间档位（REQ-20261207 v2）：高度参与内容密度——大格富通知卡填满，消除下部空白浪费
-    const rich = paneHeight >= 320 && paneWidth >= 316;
-    const richV = !rich && paneHeight >= 320 && paneWidth < 220;
-    const now = Date.now();
-    const when = s ? relativeTime(s) : "";
-    // 状态时长（P1 通知卡语义）：work=本地记录的运行起点；reply/waityou/err/idle=最后活跃距今
-    const activityMs = s ? (s.lastActivityAt ?? s.updatedAt ?? s.lastAssistantMessage?.timestamp ?? 0) : 0;
-    const waitMin = activityMs > 0 ? Math.max((now - activityMs) / 60000, 0) : 0;
-    const base = { tier, area, when, rich, richV };
-    if (!s)
-        return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲", lastUser: "", preview: "", unread: false, ntitle: pickTitle("idle", null), body: "", actionHint: "", durMin: 0, durCapLabel: "闲置", ratio: 0, level: "neutral", ...base };
-    const working = s.hasActiveRun === true || s.status === "running" || s.status === "queued";
-    const unread = s.unread === true;
-    const lastUser = s.lastMessagePreview ? clipText(s.lastMessagePreview, rich ? 200 : tier === 0 ? 24 : tier === 1 ? 60 : 120) : "";
-    const preview = s.lastAssistantMessage?.text ? clipText(s.lastAssistantMessage.text, rich ? 600 : tier === 0 ? 40 : tier === 1 ? 90 : 170) : "";
-    // 状态互斥（REQ-20261208 修订）：err > askyou > work > waitsub > reply > waityou > idle；徽标克制：idle/waityou 不挂语义徽章
-    if (s.status === "failed") {
-        runStartAt.delete(s.key);
-        /* BUG1（2026-12-07 小M 报障）：DUR_CAPS 只封热度比例，文本显示真实时长——
-           40 小时前失败不再显示「已失败 60 分」 */
-        const durMin = waitMin;
-        return { key: "err", label: "出错 · 点击查看", badgeCls: "err", meta: "最近一次执行失败 " + when, lastUser, preview, unread,
-            durMin, durCapLabel: "已失败", ratio: Math.min(durMin / DUR_CAPS.ERR, 1), level: durMin < DUR_CAPS.ERR * 0.4 ? "low" : durMin < DUR_CAPS.ERR * 0.75 ? "mid" : "high",
-            ntitle: pickTitle("err", s), body: s.lastMessagePreview ? clipText(s.lastMessagePreview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : "任务执行失败", actionHint: "点击查看出错现场 →", ...base };
-    }
-    /* askyou（REQ-20261208）：窗格内存在未决 ask_user 卡 / exec 审批卡——「需要你决策」。
-       压过 work（ask_user 挂起时 roster 可能仍报 running 的「假工作中」），err 仍最高。
-       不删 runStartAt：ask 期间 run 仍在底层，答完恢复运行时时长接续原起点 */
-    if (askPending) {
-        const durMin = waitMin;
-        return { key: "askyou", label: "等你选择", badgeCls: "askyou", meta: "等了 " + when, lastUser, preview, unread,
-            durMin, durCapLabel: "已等", ratio: Math.min(durMin / DUR_CAPS.WAIT, 1), level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
-            ntitle: pickTitle("askyou", s), body: preview || "需要你选择", actionHint: "点击去选择 →", ...base };
-    }
-    if (working) {
-        if (!runStartAt.has(s.key))
-            runStartAt.set(s.key, now);
-        const durMin = Math.max((now - (runStartAt.get(s.key) ?? now)) / 60000, 0);
-        const body = s.activitySummary?.text ? clipText(s.activitySummary.text, tier === 0 ? 40 : tier === 1 ? 90 : 170) : (preview || "正在执行…");
-        return { key: "work", label: "工作中", badgeCls: "work", meta: "最近活跃 " + when, lastUser, preview, unread,
-            durMin, durCapLabel: "已跑", ratio: Math.min(durMin / DUR_CAPS.RUN, 1), level: durMin < DUR_CAPS.RUN * 0.4 ? "low" : durMin < DUR_CAPS.RUN * 0.75 ? "mid" : "high",
-            ntitle: pickTitle("work", s), body, actionHint: "点击插队查看 →", ...base };
-    }
-    runStartAt.delete(s.key);
-    /* waitsub（REQ-20261207-waitsub 第三轮）：短语化无前缀；派生子树活跃=外勤中，优先于 reply/waityou/idle */
-    if (subCount > 0) {
-        const durMin = waitMin; /* BUG1：真实时长不封顶（下同） */
-        return { key: "waitsub", label: "子任务执行中", badgeCls: "waitsub",
-            meta: subCount + " 个子任务执行中 · " + when, lastUser, preview, unread,
-            durMin, durCapLabel: "已等", ratio: Math.min(durMin / DUR_CAPS.WAIT, 1), level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
-            ntitle: pickTitle("waitsub", s), body: subCount + " 个子任务执行中" + (preview ? " · " + clipText(preview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : ""), actionHint: "点击查看进度 →", ...base };
-    }
-    if (unread) {
-        const durMin = waitMin; /* BUG1：真实时长不封顶 */
-        return { key: "reply", label: "有新回复", badgeCls: "reply", meta: when + " 到达，点击查看", lastUser, preview, unread,
-            durMin, durCapLabel: "已等", ratio: Math.min(durMin / DUR_CAPS.WAIT, 1), level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
-            ntitle: pickTitle("reply", s), body: preview || "（无摘要）", actionHint: "点击查看回复 →", ...base };
-    }
-    if (preview) {
-        const durMin = waitMin; /* BUG1：真实时长不封顶 */
-        return { key: "waityou", label: "等你输入", badgeCls: "waityou", meta: "等了 " + when, lastUser, preview, unread: false,
-            durMin, durCapLabel: "已等", ratio: Math.min(durMin / DUR_CAPS.WAIT, 1), level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
-            ntitle: pickTitle("waityou", s), body: preview, actionHint: "", ...base };
-    }
-    const durMin = waitMin; /* BUG1：真实时长不封顶 */
-    return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲 " + when, lastUser: "", preview: "", unread: false,
-        durMin, durCapLabel: "闲置", ratio: Math.min(durMin / DUR_CAPS.IDLE, 1), level: "neutral",
-        ntitle: pickTitle("idle", s), body: "", actionHint: "", ...base };
-}
 /* REQ-20261207-wait-fade：六态语义色表（与 MASK_CSS 同源，衰减注入用）；reply 无专属点色（默认灰）不注入 */
-const ST_SIDE_HEX = { work: "#4caf50", reply: "#4f8cff", waityou: "#ffb74d", err: "#ef5350", waitsub: "#26a69a", askyou: "#ab47bc", idle: "#5c636e" };
+const ST_SIDE_HEX = { work: "#4caf50", reply: "#4f8cff", waityou: "#ffb74d", err: "#ef5350", waitsub: "#26a69a", askyou: "#ab47bc", idle: "#5c636e", fresh: "#5c636e" };
 const ST_DOT_HEX = { work: "#4caf50", err: "#ef5350", waityou: "#ffb74d", waitsub: "#26a69a", askyou: "#ab47bc" };
 function renderMask(mp, s, st, paneTitle, hotkey) {
     mp.mask.dataset.state = st.key;
@@ -1320,15 +1241,77 @@ function renderMask(mp, s, st, paneTitle, hotkey) {
     const ntitle = mp.mask.querySelector(".st-pm-ntitle");
     if (ntitle)
         ntitle.textContent = st.ntitle;
+    /* V7 γ：steps 结构化清单 + prev 增量要点（状态驱动展开/折叠/隐藏）替代字墙正文（redesign-v7-mainline γ 区同构） */
     const nbody = mp.mask.querySelector(".st-pm-nbody");
+    const srcText = s?.lastAssistantMessage?.text || st.body || "";
+    const lifecycle = st.key === "fresh" || st.key === "idle";
     if (nbody) {
-        nbody.textContent = st.body;
-        nbody.title = st.body;
-        nbody.style.display = st.rich && !st.body ? "none" : "";
+        if (!srcText || lifecycle) {
+            nbody.style.display = "none";
+            nbody.replaceChildren();
+        }
+        else {
+            nbody.style.display = "";
+            const rows = extractSteps(srcText);
+            const covered = rows.map((r) => r.title + " " + r.detail).join(" ");
+            const points = extractPrevPoints(srcText, { covered });
+            const pv = prevViewOf(st.key, points);
+            const frag = document.createDocumentFragment();
+            for (const r of rows) {
+                const row = document.createElement("div");
+                row.className = "st-step";
+                const si = document.createElement("span");
+                si.className = "si";
+                si.textContent = r.mark;
+                row.appendChild(si);
+                const sa = document.createElement("div");
+                sa.className = "sa";
+                const t = document.createElement("div");
+                t.textContent = r.title;
+                sa.appendChild(t);
+                if (r.detail) {
+                    const sd = document.createElement("div");
+                    sd.className = "sd";
+                    sd.textContent = r.detail;
+                    sa.appendChild(sd);
+                }
+                row.appendChild(sa);
+                frag.appendChild(row);
+            }
+            if (pv.mode === "expanded")
+                for (const p of pv.rows) {
+                    const pt = document.createElement("div");
+                    pt.className = "st-point tone-" + p.tone;
+                    const tag = document.createElement("span");
+                    tag.className = "pt";
+                    tag.textContent = p.tag;
+                    pt.appendChild(tag);
+                    const px = document.createElement("span");
+                    px.className = "px";
+                    px.textContent = p.txt;
+                    pt.appendChild(px);
+                    frag.appendChild(pt);
+                }
+            else if (pv.mode === "collapsed") {
+                const c = document.createElement("div");
+                c.className = "st-points-collapsed";
+                c.textContent = "增量要点 ×" + pv.rows.length;
+                frag.appendChild(c);
+            }
+            nbody.replaceChildren(frag);
+        }
     }
     const nmeta = mp.mask.querySelector(".st-pm-nmeta");
-    if (nmeta)
-        nmeta.textContent = st.durCapLabel + " " + fmtDur(st.durMin) + (st.unread ? " · 有未读消息" : "");
+    if (nmeta) {
+        /* V7 分组/仓库（降级：tier0 只显 repo，tier1/2 全显 group·repo）——SessionRow 现成字段（D3 结案） */
+        /* D3 注：groups/worktree/repository 字段在新版 gateway schema 存在，本仓 pin 的 plugin-sdk 类型未含——
+           结构化安全读 + 缺席优雅降级（不阻塞旧版 gateway） */
+        const row = s;
+        const repo = row?.worktree?.repoRoot ? row.worktree.repoRoot.split("/").filter(Boolean).pop() : row?.workspaceDir ? row.workspaceDir.split("/").filter(Boolean).pop() : "";
+        const group = row?.groups?.length ? row.groups[row.groups.length - 1].groupId : "";
+        const gr = st.tier === 0 ? (repo || "") : [group, repo].filter(Boolean).join(" · ");
+        nmeta.textContent = st.durCapLabel + " " + fmtDur(st.durMin) + (gr ? " · " + gr : "") + (st.unread ? " · 有未读消息" : "");
+    }
     const barFill = mp.mask.querySelector(".st-pm-bar-fill");
     /* P1B：切换安静窗（1s）内跳过强度条样式写入——每 tick 触发 width/bg 400ms 过渡是切换期过渡泛滥源之一 */
     /* REQ-20261207-wait-fade 终版：耗尽式年龄条（统一 30min 窗口 + 紧急度三色 + CSS 档位刻度 ::after）。Math.max(4) 残宽移除（PM v2.2 归零语义），cap 后空条+轨道静默端态，永不卡死满宽 */
@@ -1341,17 +1324,6 @@ function renderMask(mp, s, st, paneTitle, hotkey) {
     const action = mp.mask.querySelector(".st-pm-naction");
     if (action)
         action.textContent = st.actionHint;
-}
-/** 时长格式化（P1 通知卡元数据行） */
-/** 时长格式化（P1 通知卡元数据行）；BUG1（2026-12-07）：补天档，真实时长不再被 cap 掩盖 */
-export function fmtDur(m) {
-    if (m < 1)
-        return "刚刚";
-    if (m < 60)
-        return Math.round(m) + " 分";
-    if (m < 1440)
-        return Math.floor(m / 60) + " 时 " + Math.round(m % 60) + " 分";
-    return Math.floor(m / 1440) + " 天 " + Math.floor((m % 1440) / 60) + " 时";
 }
 /* P1D 骨架模板：蒙版创建与几何跟随补挂共用同一 DOM 结构（renderMask/renderIcon 按 class 查询） */
 const MASK_PANE_HTML = MASK_HEAD_HTML +
@@ -1518,20 +1490,14 @@ const BAL_KEY = "session-tiler.balance.v1";
 /* 旧 allocateBal（γ=0.45 均权幂分配）已退役（REQ-20261207 v2）：格级/列级均改用聚焦抢占 allocateMin。 */
 function cellScoreOf(el, host) {
     const s = resolvePaneSession(host, el);
-    let v = 1;
-    if (s) {
-        const now = Date.now();
-        if (isBusy(s))
-            v += 100;
-        if (s.key === host.sessions.selectedKey)
-            v += 150; // 当前会话窗格显著加大（2026-12-05 优化：80→150）
-        if (state.pins.has(s.key))
-            v += 60;
-        if (state.typingKey === s.key && now - state.typingAt < 120_000)
-            v += 40;
-        v += recencyScore(s, now);
-    }
-    return v;
+    const now = Date.now();
+    return scoreCell({
+        busy: !!s && isBusy(s),
+        selected: !!s && s.key === host.sessions.selectedKey,
+        pinned: !!s && state.pins.has(s.key),
+        typingRecent: !!s && state.typingKey === s.key && now - state.typingAt < 120_000,
+        recency: s ? recencyScore(s, now) : 0,
+    });
 }
 /* ---- 聚焦抢占分配（REQ-20261207 v2，引擎同源 workspace-tiler-demo）----
    小M 2026-12-07 拍板：用户活动窗格最高优先——非聚焦格（含工作/未读）weight=0，
@@ -1545,32 +1511,9 @@ function isFocusedCell(el, host) {
     REQ-20261207-waitsub：等待子任务（isBusy）按「有状态数据」档 132 处理，不压成闲置条。 */
 function minHOf(el, host) {
     if (isFocusedCell(el, host))
-        return 300;
+        return minHeightOf(true, false);
     const s = resolvePaneSession(host, el);
-    if (s && (isBusy(s) || s.unread === true))
-        return 132;
-    return 96;
-}
-/** 带逐项硬下限的零和分配（workspace-tiler 同源）：先按 minRatios 保底，剩余只分给
-    important 格（score^0.6 幂分配）；保底总和超限时按比例收缩（窗格无限多的物理约束）。 */
-function allocateMin(values, minRatios, importances) {
-    const n = values.length;
-    const mins = minRatios.map((r) => Math.min(Math.max(r, 0), 0.9));
-    const used = mins.reduce((a, b) => a + b, 0);
-    if (used >= 0.98)
-        return mins.map((m) => m / used);
-    const pool = 1 - used;
-    const ws = values.map((v, i) => (importances && !importances[i] ? 0 : Math.pow(Math.max(v, 1), 0.6)));
-    const wsum = ws.reduce((a, b) => a + b, 0);
-    if (wsum <= 0) {
-        // 除零保护：当前无重要窗格 → 剩余按 min 占比回填（全闲置列均分，与已部署形态一致）；全零回退均分
-        const base = mins.map((m) => Math.max(m, 0));
-        const bsum = base.reduce((a, b) => a + b, 0);
-        if (bsum <= 0)
-            return mins.map(() => 1 / n);
-        return base.map((m) => m + (pool * m) / bsum);
-    }
-    return mins.map((m, i) => m + (pool * ws[i]) / wsum);
+    return minHeightOf(false, !!s && (isBusy(s) || s.unread === true));
 }
 /** 格级调衡 tick（export 供集成测试：快捷键切换后目标面板跟随放大） */
 export function balanceTick(host) {
@@ -1579,7 +1522,26 @@ export function balanceTick(host) {
             v.classList.remove("st-balance-on");
         return;
     }
-    for (const v of document.querySelectorAll(".chat-split-view"))
+    /* REQ-20261208-drag-resize 手动态门禁：拽拽期/手动态停写（摘 st-balance-on 禁过渡，D8 跟手）；
+       聚焦/结构变化清 latch → 落入下方全量写入（320ms 过渡回归，spec 行为 4）；
+       防误清：view/聚焦/窗格数三者全变才清（spec 绝对不能发生 #4） */
+    const viewEl = document.querySelector(".chat-split-view");
+    const gate = manualGate(dragManualState, {
+        view: viewEl,
+        focusKey: host.sessions.selectedKey,
+        cells: viewEl ? viewEl.querySelectorAll(":scope > .chat-split-view__cell").length : 0,
+    });
+    const views = [...document.querySelectorAll(".chat-split-view")];
+    if (gate.clearLatch)
+        clearManualLatch(dragManualState);
+    if (gate.suspend) {
+        for (const v of views)
+            v.classList.remove("st-balance-on");
+        enforceManualFlex(); /* 手动态期间主动执行拖拽终态几何快照（顶回宿主旧 state 还原） */
+        return;
+    }
+    stripManualFlex(); /* 清 latch：剥离快照 inline，自动调衡 var 机制重获主权 */
+    for (const v of views)
         v.classList.add("st-balance-on");
     refreshSubBusy(host); // REQ-20261207-waitsub：调衡权重前重算
     const colEls = [...document.querySelectorAll(".chat-split-view__column")];
@@ -1591,13 +1553,8 @@ export function balanceTick(host) {
         const cells = [...col.querySelectorAll(":scope > .chat-split-view__cell")];
         const cellScores = cells.map((c) => cellScoreOf(c, host));
         let cellMinsPx = cells.map((c) => minHOf(c, host));
-        // 溢出保护：Σ最小档 > 92% 列高时按比例收缩（下限 48px），避免列尾格被裁剪只剩单行（2026-12-07 11:11 反馈）
-        const cap = vh * 0.92;
-        const sumMin = cellMinsPx.reduce((a, b) => a + b, 0);
-        if (sumMin > cap) {
-            const k = cap / sumMin;
-            cellMinsPx = cellMinsPx.map((p) => Math.max(48, Math.round(p * k)));
-        }
+        // 溢出保护：Σ最小档 > 92% 列高时按比例收缩（引擎 shrinkMins，下限 48px，2026-12-07 11:11 反馈）
+        cellMinsPx = shrinkMins(cellMinsPx, vh);
         const cellImp = cells.map((c) => isFocusedCell(c, host));
         const shares = allocateMin(cellScores, cellMinsPx.map((p) => p / vh), cellImp);
         cells.forEach((cell, j) => {
@@ -1676,6 +1633,40 @@ export function startLayoutAnimCss() {
         root.classList.remove("st-page-hidden");
     };
 }
+/* ---- 手动态拖拽终态快照（REQ-20261208-drag-resize 补充）：宿主 fork 缺陷（resize-end 持久化旧权重，
+    53ad9a013 已修但 UI swap 未上线）会让快照重建按旧 state 还原拖拽结果——插件在手动态期间
+    主动执行 resize-end 瞬间观测到的真实几何（各列/各格 computed flexGrow），顶回宿主还原；
+    清 latch 时剥离快照 inline，交还 var 机制。宿主 UI swap 上线后本快照层自然闲置（无变化可顶） */
+let manualFlexPairs = [];
+/** resize-end 瞬间快照：全部列与格的 computed flexGrow（含宿主拖拽直写结果） */
+function captureManualFlex(view) {
+    manualFlexPairs = [];
+    if (!view)
+        return;
+    const els = [
+        ...view.querySelectorAll(".chat-split-view__column, :scope > .chat-split-view__cell"),
+    ];
+    els.forEach((el) => {
+        const grow = getComputedStyle(el).flexGrow;
+        if (grow && grow !== "0")
+            manualFlexPairs.push({ el, grow });
+    });
+}
+/** 手动态期间逐 tick 顶回快照（宿主快照重建按旧 state 写 inline 时立即覆盖） */
+function enforceManualFlex() {
+    manualFlexPairs = manualFlexPairs.filter((p) => p.el.isConnected);
+    for (const p of manualFlexPairs) {
+        if (p.el.style.flexGrow !== p.grow)
+            p.el.style.flexGrow = p.grow;
+    }
+}
+/** 清 latch：剥离快照 inline flex，交还自动调衡 var 机制 */
+function stripManualFlex() {
+    for (const p of manualFlexPairs)
+        if (p.el.isConnected)
+            p.el.style.removeProperty("flex-grow");
+    manualFlexPairs = [];
+}
 /** P1C 门控判定（export 供测试）：hidden 且失焦才全局禁过渡；hidden+有焦点=遮挡误判/临时遮挡，保留动画 */
 export function hiddenGateActive(hidden, hasFocus) {
     return hidden && !hasFocus;
@@ -1730,10 +1721,28 @@ export function startBalanceLayer(host) {
     document.addEventListener("pointerdown", onCellPointer, { capture: true });
     const timer = setInterval(tick, 500);
     tick();
+    /* REQ-20261208-drag-resize 手动态事件接线：divider 事件 bubbles+composed → document 捕获可达
+       （调研二轮 §2.4 主通道）；resize-start 拽拽帧停写+摘 st-balance-on（D8 跟手），
+       resize-end 进入手动态 latch（绑定当前聚焦，D3 退出条件由 balanceTick 门禁按帧判定） */
+    const onResizeStart = () => {
+        dragManualState.dragging = true;
+        for (const v of document.querySelectorAll(".chat-split-view"))
+            v.classList.remove("st-balance-on");
+    };
+    const onResizeEnd = () => {
+        dragManualState.dragging = false;
+        const view = document.querySelector(".chat-split-view");
+        enterManualLatch(dragManualState, view, host.sessions.selectedKey, view ? view.querySelectorAll(":scope > .chat-split-view__cell").length : 0);
+        captureManualFlex(view); /* 拖拽终态几何快照：宿主 fork 缺陷（resize-end 持久化旧权重）未上线前，由插件主动执行快照保拖拽结果 */
+    };
+    document.addEventListener("resize-start", onResizeStart, { capture: true });
+    document.addEventListener("resize-end", onResizeEnd, { capture: true });
     return () => {
-        clearInterval(timer);
+        window.clearInterval(timer);
         cancelFollow();
         document.removeEventListener("pointerdown", onCellPointer, { capture: true });
+        document.removeEventListener("resize-start", onResizeStart, { capture: true });
+        document.removeEventListener("resize-end", onResizeEnd, { capture: true });
     };
 }
 /** 蒙版层（export 供测试：P1D 几何跟随接线） */
@@ -1751,6 +1760,7 @@ export function startMaskLayer(host) {
     document.body.append(layer);
     maskRuntime.styleEl = styleEl;
     maskRuntime.layer = layer;
+    applyMaskAnim(); // R2：建层即应用用户选择的 askyou 动效样式（data-st-anim）
     maskRuntime.list = startListBadgeLayer(document); // session 列表数字徽章（窗格↔列表双向对应）
     const tick = () => {
         try {

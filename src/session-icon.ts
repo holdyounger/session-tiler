@@ -9,7 +9,7 @@ import type { ControlUiSession } from "openclaw/plugin-sdk/control-ui";
 
 /** 蒙版头行骨架：身份 icon 插在状态点之后、名称之前（§5.1）。control-ui.ts 建格 innerHTML 使用。 */
 export const MASK_HEAD_HTML =
-  '<div class="st-pm-head"><span class="st-pm-dot"></span><span class="st-pm-ico" aria-hidden="true"></span><span class="st-pm-name"></span><span class="st-pm-hotkey"></span><span class="st-pm-time"></span></div>';
+  '<div class="st-pm-head"><span class="st-pm-dot"></span><span class="st-pm-ring" aria-hidden="true"></span><span class="st-pm-ico" aria-hidden="true"></span><span class="st-pm-name"></span><span class="st-pm-hotkey"></span><span class="st-pm-time"></span></div>';
 
 /**
  * 身份 icon CSS（demo .st-pm-ico 逐值一致）。

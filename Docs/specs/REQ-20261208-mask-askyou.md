@@ -78,3 +78,13 @@
 - [ ] vitest 全量绿（新用例 + 存量回归）+ tsc --noEmit 0
 - [ ] main 已含 askyou 状态（合并 + 推送）
 - [ ] spec 全文已提交小M审核（打回则返工）
+
+## 9. R2 迭代（2026-12-08 15:17 小M：雷达 ping 也不错，保留，进插件配置用户自选）
+
+- **决策**：ping 与底色呼吸两种动效并存，插件头部新增「askyou动效：呼吸/雷达」切换按钮，
+  持久化 `session-tiler.mask-anim.v1`，默认 breathe（原拍板不变）。
+- **实现**：`parseMaskAnimStyle` 白名单（非 ping 一律回落 breathe）；蒙版层 `data-st-anim`
+  属性门控两套 CSS 动画（breathe=::after 紫 tint 起伏；ping=头行 dot 的 .st-pm-ring 扩散环，
+  MASK_HEAD_HTML 加 ring 元素）；建层时应用 + 按钮切换即时生效。
+- **测试**：tests/mask-anim.test.ts 5 例（白名单解析 + 持久化降级），全量 94/94、tsc 0。
+- **合并授权沿用**：本需求线小M 已授权测试过即并主线。

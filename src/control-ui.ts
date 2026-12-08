@@ -85,6 +85,26 @@ function saveJson(key: string, value: unknown): void {
   }
 }
 
+/* R2（REQ-20261208 小M 15:17）：askyou 动效样式进插件配置——雷达 ping / 底色呼吸二选一，默认呼吸 */
+export type MaskAnimStyle = "breathe" | "ping";
+const MASK_ANIM_KEY = "session-tiler.mask-anim.v1";
+/** @brief 白名单解析：仅接受 "ping"，其余（含缺失/脏值）回落默认 breathe */
+export function parseMaskAnimStyle(raw: unknown): MaskAnimStyle {
+  return raw === "ping" ? "ping" : "breathe";
+}
+function loadMaskAnimStyle(): MaskAnimStyle {
+  try {
+    const raw = window.localStorage.getItem(MASK_ANIM_KEY);
+    return parseMaskAnimStyle(raw ? JSON.parse(raw) : undefined);
+  } catch {
+    return "breathe";
+  }
+}
+/** 蒙版层属性门控两套动画（CSS 按 data-st-anim 切换；层未建时静默，建层时再应用） */
+function applyMaskAnim(): void {
+  maskRuntime.layer?.setAttribute("data-st-anim", loadMaskAnimStyle());
+}
+
 /** R1（DEF-09）：非字符串脏成员过滤。 */
 function loadPins(): Set<string> {
   try {
@@ -375,7 +395,21 @@ function mountTilerPage(
     saveJson(PREFS_KEY, state.prefs);
     syncTools();
   };
-  tools.append(autoBtn, layoutBtn);
+  /* R2：askyou 动效样式切换按钮（雷达 ping / 底色呼吸，小M 15:17 两种并存用户自选） */
+  const animBtn = document.createElement("button");
+  const animLabel: Record<MaskAnimStyle, string> = { breathe: "askyou动效：呼吸", ping: "askyou动效：雷达" };
+  let maskAnim = loadMaskAnimStyle();
+  const syncAnim = () => {
+    animBtn.textContent = animLabel[maskAnim];
+    animBtn.title = "等待你决策（askyou）状态的提醒动效样式；默认呼吸，可切雷达 ping";
+  };
+  animBtn.onclick = () => {
+    maskAnim = maskAnim === "ping" ? "breathe" : "ping";
+    saveJson(MASK_ANIM_KEY, maskAnim);
+    applyMaskAnim();
+    syncAnim();
+  };
+  tools.append(autoBtn, layoutBtn, animBtn);
   head.append(h1, desc, tools);
 
   const grid = document.createElement("div");
@@ -388,6 +422,7 @@ function mountTilerPage(
   root.append(head, grid);
   container.append(root);
   syncTools();
+  syncAnim();
 
   // 密度自适应：侧边栏窄容器（~400px）自动切紧凑单列，主内容区保持马赛克网格
   const applyDensity = () => {
@@ -1085,9 +1120,10 @@ const MASK_CSS = [
   ".st-pmask[data-state=\"askyou\"]{--st-side:#ab47bc}",
   ".st-pmask[data-state=\"askyou\"] .st-pm-dot{background:#ab47bc;box-shadow:0 0 6px #ab47bc}",
   ".st-pmask[data-state=\"askyou\"] .st-pm-ntitle{color:#b869c6}",
-  ".st-pmask[data-state=\"askyou\"]::after{content:\"\";position:absolute;inset:0;background:#ab47bc;opacity:.08;pointer-events:none;animation:stAskBreathe 2.8s ease-in-out infinite}",
-  "@keyframes stAskBreathe{0%,100%{opacity:.08}50%{opacity:.28}}",
-  "@media (prefers-reduced-motion: reduce){.st-pmask[data-state=\"askyou\"]::after{animation:none;opacity:.18}}",
+  "#st-mask-layer:not([data-st-anim=\"ping\"]) .st-pmask[data-state=\"askyou\"]::after{content:\"\";position:absolute;inset:0;background:#ab47bc;opacity:.08;pointer-events:none;animation:stAskBreathe 2.8s ease-in-out infinite}",
+  "#st-mask-layer[data-st-anim=\"ping\"] .st-pmask[data-state=\"askyou\"] .st-pm-ring{border-color:#ab47bc;animation:stAskPing 1.6s cubic-bezier(.22,.8,.3,1) infinite}",
+  "@keyframes stAskPing{0%{transform:scale(.5);opacity:.95}70%{opacity:.35}100%{transform:scale(3.5);opacity:0}}",
+  "@media (prefers-reduced-motion: reduce){#st-mask-layer:not([data-st-anim=\"ping\"]) .st-pmask[data-state=\"askyou\"]::after{animation:none;opacity:.18}#st-mask-layer[data-st-anim=\"ping\"] .st-pmask[data-state=\"askyou\"] .st-pm-ring{animation:none}}",
   /* hover 退霜：整板透明度降低露出窗格原内容 */
   ".st-pmask.st-hover{opacity:.28;transition-delay:0ms}",
   ".st-pmask{transition:opacity 220ms cubic-bezier(.22,.8,.3,1)}",
@@ -1095,7 +1131,8 @@ const MASK_CSS = [
   "@media (prefers-reduced-motion: reduce){.st-pmask{transition:none!important}}",
   /* 头部 */
   ".st-pm-head{flex:0 0 auto;display:flex;align-items:center;gap:6px;min-height:26px;padding:5px 8px;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent)}",
-  ".st-pm-dot{flex:none;width:8px;height:8px;border-radius:50%;background:rgba(127,127,127,.5)}",
+  ".st-pm-dot{flex:none;position:relative;width:8px;height:8px;border-radius:50%;background:rgba(127,127,127,.5)}",
+  ".st-pm-ring{position:absolute;inset:-3px;border-radius:50%;border:2px solid transparent;opacity:0;pointer-events:none}",
   ".st-pmask[data-state=\"work\"] .st-pm-dot{background:#4caf50;box-shadow:0 0 6px #4caf50}",
   ".st-pmask[data-state=\"err\"] .st-pm-dot{background:#ef5350}",
   ".st-pmask[data-state=\"waityou\"] .st-pm-dot{background:#ffb74d}",
@@ -1745,6 +1782,7 @@ function startMaskLayer(host: ControlUiHost): () => void {
   document.body.append(layer);
   maskRuntime.styleEl = styleEl;
   maskRuntime.layer = layer;
+  applyMaskAnim(); // R2：建层即应用用户选择的 askyou 动效样式（data-st-anim）
   maskRuntime.list = startListBadgeLayer(document); // session 列表数字徽章（窗格↔列表双向对应）
   const tick = () => {
     try {

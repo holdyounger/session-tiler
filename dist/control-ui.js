@@ -1,6 +1,8 @@
 import { defineControlUiPlugin, } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder } from "./hotkey.js";
+import { startUserRailLayer } from "./user-rail.js";
 import { activeDescendants, isBusyRow } from "./session-state.js";
+import { detectAskSignal } from "./ask-signal.js";
 import { ICON_CSS, MASK_HEAD_HTML, identOf, renderIcon, startListBadgeLayer } from "./session-icon.js";
 import { assignByTitles, matchRowsByTitle, sessionTitle } from "./pane-match.js";
 import "./control-ui.css";
@@ -969,6 +971,15 @@ const MASK_CSS = [
     ".st-pmask[data-state=\"waityou\"]{--st-side:#ffb74d}",
     ".st-pmask[data-state=\"err\"]{--st-side:#ef5350}",
     ".st-pmask[data-state=\"waitsub\"]{--st-side:#26a69a}",
+    /* askyou（REQ-20261208）：紫 #ab47bc「需要你决策」+ 底色呼吸（spec §3） */
+    ".st-pmask[data-state=\"askyou\"]{--st-mask-bg:#2c2033;--st-mask-bg2:#241a2b}",
+    "[data-theme-mode=\"light\"] .st-pmask[data-state=\"askyou\"]{--st-mask-bg:#f2e8f8;--st-mask-bg2:#ecdff3}",
+    ".st-pmask[data-state=\"askyou\"]{--st-side:#ab47bc}",
+    ".st-pmask[data-state=\"askyou\"] .st-pm-dot{background:#ab47bc;box-shadow:0 0 6px #ab47bc}",
+    ".st-pmask[data-state=\"askyou\"] .st-pm-ntitle{color:#b869c6}",
+    ".st-pmask[data-state=\"askyou\"]::after{content:\"\";position:absolute;inset:0;background:#ab47bc;opacity:.08;pointer-events:none;animation:stAskBreathe 2.8s ease-in-out infinite}",
+    "@keyframes stAskBreathe{0%,100%{opacity:.08}50%{opacity:.28}}",
+    "@media (prefers-reduced-motion: reduce){.st-pmask[data-state=\"askyou\"]::after{animation:none;opacity:.18}}",
     /* hover 退霜：整板透明度降低露出窗格原内容 */
     ".st-pmask.st-hover{opacity:.28;transition-delay:0ms}",
     ".st-pmask{transition:opacity 220ms cubic-bezier(.22,.8,.3,1)}",
@@ -1042,8 +1053,6 @@ const MASK_CSS = [
     ".st-pmask.st-h .st-pm-nmeta{flex:0 0 auto}",
     ".st-pmask.st-h .st-pm-naction{flex:0 0 auto}",
     ".st-pmask.st-h .st-pm-nbody,.st-pmask.st-h .st-pm-bar,.st-pmask.st-h .st-pm-user,.st-pmask.st-h .st-pm-sep{display:none!important}",
-    /* st-h 单行横排：双元素 icon 只留字形药丸，数字方块不占行（2026-12-07 15:1x 与 icon 线协调） */
-    ".st-pmask.st-h .st-ico-num{display:none!important}",
 ].join("\n");
 const maskRuntime = { styleEl: null, layer: null, tickTimer: null, panes: new Map(), hoverMask: null, onMove: null, onPtrDown: null, list: null };
 /* BUG2（2026-12-07 小M 报障）：宿主 handlePaneFocus 绑 cell pointerdown 且不过滤鼠标按键，
@@ -1165,6 +1174,7 @@ const TITLE_POOLS = {
     reply: ["已回复你的问题", "有新回复等你查看", "给你回了消息"],
     waityou: ["等你下一步指示", "等你发话", "停在你这里", "轮到你输入了"],
     err: ["任务执行失败"],
+    askyou: ["等你选择", "挂着问题等你答", "需要你拍板"],
     work: ["正在执行任务"],
     waitsub: ["子任务执行中"],
     idle: ["空闲会话"],
@@ -1180,7 +1190,7 @@ function pickTitle(key, s) {
     return pool[h % pool.length];
 }
 /** 导出供准入测试；paneHeight 供 rich 空间密度档（REQ-20261207 v2） */
-export function maskStateOf(s, paneWidth, area, subCount = 0, paneHeight = 0) {
+export function maskStateOf(s, paneWidth, area, subCount = 0, paneHeight = 0, askPending = false) {
     // 密度档位按窗格「宽度」判定（窄而高的窗格也要用完整布局填满高度，2026-12-05 蒙版空白修复）
     const tier = paneWidth < 220 ? 0 : paneWidth < 316 ? 1 : 2;
     // 空间档位（REQ-20261207 v2）：高度参与内容密度——大格富通知卡填满，消除下部空白浪费
@@ -1198,7 +1208,7 @@ export function maskStateOf(s, paneWidth, area, subCount = 0, paneHeight = 0) {
     const unread = s.unread === true;
     const lastUser = s.lastMessagePreview ? clipText(s.lastMessagePreview, rich ? 200 : tier === 0 ? 24 : tier === 1 ? 60 : 120) : "";
     const preview = s.lastAssistantMessage?.text ? clipText(s.lastAssistantMessage.text, rich ? 600 : tier === 0 ? 40 : tier === 1 ? 90 : 170) : "";
-    // 状态互斥：err > work > reply > waityou（有 agent 输出等你回应）> idle；徽章克制：idle/waityou 不挂语义徽章
+    // 状态互斥（REQ-20261208 修订）：err > askyou > work > waitsub > reply > waityou > idle；徽标克制：idle/waityou 不挂语义徽章
     if (s.status === "failed") {
         runStartAt.delete(s.key);
         /* BUG1（2026-12-07 小M 报障）：DUR_CAPS 只封热度比例，文本显示真实时长——
@@ -1207,6 +1217,15 @@ export function maskStateOf(s, paneWidth, area, subCount = 0, paneHeight = 0) {
         return { key: "err", label: "出错 · 点击查看", badgeCls: "err", meta: "最近一次执行失败 " + when, lastUser, preview, unread,
             durMin, durCapLabel: "已失败", ratio: Math.min(durMin / DUR_CAPS.ERR, 1), level: durMin < DUR_CAPS.ERR * 0.4 ? "low" : durMin < DUR_CAPS.ERR * 0.75 ? "mid" : "high",
             ntitle: pickTitle("err", s), body: s.lastMessagePreview ? clipText(s.lastMessagePreview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : "任务执行失败", actionHint: "点击查看出错现场 →", ...base };
+    }
+    /* askyou（REQ-20261208）：窗格内存在未决 ask_user 卡 / exec 审批卡——「需要你决策」。
+       压过 work（ask_user 挂起时 roster 可能仍报 running 的「假工作中」），err 仍最高。
+       不删 runStartAt：ask 期间 run 仍在底层，答完恢复运行时时长接续原起点 */
+    if (askPending) {
+        const durMin = waitMin;
+        return { key: "askyou", label: "等你选择", badgeCls: "askyou", meta: "等了 " + when, lastUser, preview, unread,
+            durMin, durCapLabel: "已等", ratio: Math.min(durMin / DUR_CAPS.WAIT, 1), level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
+            ntitle: pickTitle("askyou", s), body: preview || "需要你选择", actionHint: "点击去选择 →", ...base };
     }
     if (working) {
         if (!runStartAt.has(s.key))
@@ -1309,6 +1328,8 @@ export function fmtDur(m) {
 }
 /* richv 超高条阈值（demo/richv-mask richvDeltaStyle 同源）：mask 高≥500px → st-richv-xl，正文 3→5 行（proposal R2 自适应档） */
 const ST_RICHV_XL_H = 500;
+/* askyou 防抖（REQ-20261208）：连续 ≥2 tick 命中才置 askyou；窗格移除时同步清理 */
+const askRuntime = new Map();
 function maskTick(host) {
     const layer = maskRuntime.layer;
     if (!layer)
@@ -1363,11 +1384,21 @@ function maskTick(host) {
             // 建格渲染由本 tick 下方无条件调用承担（同一调用内，免双写）
         }
         const r = el.getBoundingClientRect();
-        const st = maskStateOf(s, paneWidth, area, s ? subActiveCount.get(s.key) ?? 0 : 0, r.height);
+        /* askyou 检测（REQ-20261208）：DOM 信号 + 2-tick 防抖；信号消失即刻回落 */
+        let askPending = false;
+        if (s) {
+            const hits = detectAskSignal(el) ? (askRuntime.get(el) ?? 0) + 1 : 0;
+            askRuntime.set(el, hits);
+            askPending = hits >= 2;
+        }
+        else {
+            askRuntime.delete(el);
+        }
+        const st = maskStateOf(s, paneWidth, area, s ? subActiveCount.get(s.key) ?? 0 : 0, r.height, askPending);
         const lastMin = Math.round((s?.lastActivityAt ?? 0) / 60000);
         const sIdx = slots.findIndex((x) => x.el === el); // REQ-20261207：空间编号（列优先，左上=1）
         const hotkey = sIdx >= 0 && sIdx < 9 ? "Ctrl+Alt+" + (sIdx + 1) : "";
-        const sig = st.key + "|" + st.label + "|" + (s?.unread === true ? "u" : "") + "|" + lastMin + "|" + st.preview.length + "|" + hotkey + "|" + Math.round(st.durMin) + "|" + st.level + "|" + Math.round(st.ratio * 100) + "|" + (st.rich ? "r" : "") + "|" + st.lastUser.length;
+        const sig = st.key + "|" + st.label + "|" + (s?.unread === true ? "u" : "") + "|" + lastMin + "|" + st.preview.length + "|" + hotkey + "|" + Math.round(st.durMin) + "|" + st.level + "|" + Math.round(st.ratio * 100) + "|" + (st.rich ? "r" : "") + "|" + st.lastUser.length + "|" + (askPending ? "a" : "");
         if (mp.sig !== sig) {
             mp.sig = sig;
             renderMask(mp, s, st, title, hotkey);
@@ -1392,6 +1423,7 @@ function maskTick(host) {
         if (!seen.has(el) || !el.isConnected) {
             mp.mask.remove();
             maskRuntime.panes.delete(el);
+            askRuntime.delete(el); /* askyou 防抖计数同步清理 */
             paneBindings.delete(el); // P1：去 tick 清理已断开窗格的粘滞绑定（重连后重新走 provisional→转正）
         }
     }
@@ -1714,6 +1746,8 @@ export default defineControlUiPlugin({
         safeRegister("layout-anim", () => startLayoutAnimCss()) ?? (() => { });
         // 窗格快捷键（Ctrl+Alt+1..9 空间坐标聚焦，REQ-20261207）
         const disposeHotkey = safeRegister("hotkey-layer", () => startHotkeyLayer(host)) ?? (() => { });
+        // 用户消息定位 tick：宿主 chat-position-rail 注入主题色 tick（REQ-20261207-user-msg-minimap，小M 18:12 拍板收敛版）
+        safeRegister("user-rail", () => startUserRailLayer()) ?? (() => { });
         // 会话右键动作：直接进副屏
         const disposeAction = safeRegister("action", () => host.ui.registerAction({
             id: "dock-session",

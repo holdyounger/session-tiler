@@ -27,13 +27,15 @@ export const ICON_CSS = [
   ".st-ico-glyph{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:8px;box-sizing:border-box;font-size:10px;font-weight:600;letter-spacing:-0.02em;background:hsl(var(--st-ico-h) var(--st-ico-bg-s) var(--st-ico-bg-l));color:hsl(var(--st-ico-h) var(--st-ico-fg-s) var(--st-ico-fg-l))}",
   /* 彩色数字方块（个体身份 + 热键位，与药丸同 session 恒色同色系）：demo .st-ico-num 逐值 */
   ".st-ico-num{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 3px;border-radius:8px;box-sizing:border-box;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;font-weight:600;background:hsl(var(--st-ico-h) var(--st-ico-bg-s) calc(var(--st-ico-bg-l) + 7%));color:hsl(var(--st-ico-h) var(--st-ico-fg-s) var(--st-ico-fg-l))}",
+  "/* 数字方块前置描边（fold-badge v1 小M 拍板形态，2026-12-08）：半透明蓝不挑主题 */",
+  ".st-ico-num{box-shadow:0 0 0 1px rgba(79,140,255,.55)}",
   /* tier 三档尺寸 14/18（§5.2）：demo tier0/tier2 逐值 */
   ".st-pmask.st-tier0 .st-ico-glyph{height:14px;min-width:14px;font-size:8px;padding:0 3px}",
   ".st-pmask.st-tier0 .st-ico-num{height:14px;min-width:14px;font-size:9px;padding:0 2px}",
   ".st-pmask.st-tier2 .st-ico-glyph{height:18px;min-width:18px;font-size:11px}",
   ".st-pmask.st-tier2 .st-ico-num{height:18px;min-width:18px;font-size:11px}",
-  /* rich/richv 撞位避让：该档蒙版头部右侧已有 hotkey 角标（同源同值）→ 隐藏序号方块避免双徽章；压缩蒙版无角标保留 */
-  ".st-pmask.st-rich .st-ico-num{display:none}",
+  /* 数字方块全档位统一显示（2026-12-07 21:4x 小M 反馈「横屏没有数字 icon」）：原 rich/richv/st-h 隐藏规则撤销——
+     与常规档「方块+角标双显」既有形态对齐；hotkey 角标保留（right-aligned Ctrl+Alt+N 全文） */,
   /* tier0 特例（§5.7 算账）：行 gap 6→4、dot 8→6——40px 地板名称归零、icon 完整不裁切 */
   ".st-pmask.st-tier0 .st-pm-head{gap:4px}",
   ".st-pmask.st-tier0 .st-pm-head > .st-pm-dot{width:6px;height:6px}",
@@ -181,8 +183,8 @@ export function renderIcon(sink: IconSink, s: ControlUiSession | null, fallbackT
   if (sink.lastIconSig === sig) return;
   sink.lastIconSig = sig;
   sink.icoEl.style.setProperty("--st-ico-h", String(hue));
-  sink.icoEl.innerHTML = (glyph ? '<span class="st-ico-glyph">' + glyph + "</span>" : "") +
-    '<span class="st-ico-num">' + (seq || "?") + "</span>";
+  sink.icoEl.innerHTML = '<span class="st-ico-num">' + (seq || "?") + "</span>" +
+    (glyph ? '<span class="st-ico-glyph">' + glyph + "</span>" : "");
   const t = s ? identityTitle(s) : fallbackTitle.trim();
   if (t) sink.icoEl.title = "#" + (seq || "?") + " " + t;
 }

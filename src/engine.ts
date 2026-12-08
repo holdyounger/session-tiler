@@ -186,7 +186,7 @@ export function fmtDur(m: number): string {
 /* ================= 蒙版状态机（2026-12-07 自 control-ui 同源抽出） ================= */
 
 export type MaskView = {
-  key: "work" | "waitsub" | "reply" | "err" | "waityou" | "idle";
+  key: "work" | "waitsub" | "reply" | "err" | "askyou" | "waityou" | "fresh" | "idle";
   label: string;
   badgeCls: string;
   meta: string;
@@ -220,7 +220,9 @@ export const DUR_CAPS = { WAIT: 30, RUN: 10, ERR: 60, IDLE: 480 } as const;
 export const TITLE_POOLS: Record<MaskView["key"], readonly string[]> = {
   reply: ["已回复你的问题", "有新回复等你查看", "给你回了消息"],
   waityou: ["等你下一步指示", "等你发话", "停在你这里", "轮到你输入了"],
+  fresh: ["新会话", "待你启动", "还没开工"],
   err: ["任务执行失败"],
+  askyou: ["等你选择", "挂着问题等你答", "需要你拍板"],
   work: ["正在执行任务"],
   waitsub: ["子任务执行中"],
   idle: ["空闲会话"],
@@ -256,6 +258,7 @@ export function maskStateOf(
   area: number,
   subCount = 0,
   paneHeight = 0,
+  askPending = false,
   opts: { now?: number } = {},
 ): MaskView {
   // 密度档位按窗格「宽度」判定（窄而高的窗格也要用完整布局填满高度，2026-12-05 蒙版空白修复）
@@ -274,7 +277,7 @@ export function maskStateOf(
   const unread = s.unread === true;
   const lastUser = s.lastMessagePreview ? clipText(s.lastMessagePreview, rich ? 200 : tier === 0 ? 24 : tier === 1 ? 60 : 120) : "";
   const preview = s.lastAssistantMessage?.text ? clipText(s.lastAssistantMessage.text, rich ? 600 : tier === 0 ? 40 : tier === 1 ? 90 : 170) : "";
-  // 状态互斥：err > work > reply > waityou（有 agent 输出等你回应）> idle；徽章克制：idle/waityou 不挂语义徽章
+  // 状态互斥（REQ-20261208 修订）：err > askyou > work > waitsub > reply > waityou > idle；徽标克制：idle/waityou 不挂语义徽章
   if (s.status === "failed") {
     runStartAt.delete(s.key);
     /* BUG1（2026-12-07 小M 报障）：DUR_CAPS 只封热度比例，文本显示真实时长——
@@ -283,6 +286,15 @@ export function maskStateOf(
     return { key: "err", label: "出错 · 点击查看", badgeCls: "err", meta: "最近一次执行失败 " + when, lastUser, preview, unread,
       durMin, durCapLabel: "已失败", ratio: Math.min(durMin / DUR_CAPS.ERR, 1), level: durMin < DUR_CAPS.ERR * 0.4 ? "low" : durMin < DUR_CAPS.ERR * 0.75 ? "mid" : "high",
       ntitle: pickTitle("err", s), body: s.lastMessagePreview ? clipText(s.lastMessagePreview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : "任务执行失败", actionHint: "点击查看出错现场 →", ...base };
+  }
+  /* askyou（REQ-20261208）：窗格内存在未决 ask_user 卡 / exec 审批卡——「需要你决策」。
+     压过 work（ask_user 挂起时 roster 可能仍报 running 的「假工作中」），err 仍最高。
+     不删 runStartAt：ask 期间 run 仍在底层，答完恢复运行时时长接续原起点 */
+  if (askPending) {
+    const durMin = waitMin;
+    return { key: "askyou", label: "等你选择", badgeCls: "askyou", meta: "等了 " + when, lastUser, preview, unread,
+      durMin, durCapLabel: "已等", ratio: Math.min(durMin / DUR_CAPS.WAIT, 1), level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
+      ntitle: pickTitle("askyou", s), body: preview || "需要你选择", actionHint: "点击去选择 →", ...base };
   }
   if (working) {
     if (!runStartAt.has(s.key)) runStartAt.set(s.key, now);
@@ -312,6 +324,15 @@ export function maskStateOf(
     return { key: "waityou", label: "等你输入", badgeCls: "waityou", meta: "等了 " + when, lastUser, preview, unread: false,
       durMin, durCapLabel: "已等", ratio: Math.min(durMin / DUR_CAPS.WAIT, 1), level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
       ntitle: pickTitle("waityou", s), body: preview, actionHint: "", ...base };
+  }
+  /* fresh（REQ-20261208 R3，小M 15:34）：/new 新建从未启动的会话不是「空闲」——
+     无助手输出且无消息预览 → 「新会话 · 待开工」，复用 idle 灰板不新增色相、无动效，
+     优先级仅高于 idle（其余态条件均不命中才会到这） */
+  if (!s.lastAssistantMessage && !s.lastMessagePreview) {
+    const durMin = waitMin;
+    return { key: "fresh", label: "新会话", badgeCls: "idle", meta: "刚创建 · 待开工", lastUser: "", preview: "", unread: false,
+      durMin, durCapLabel: "已创建", ratio: 0, level: "neutral",
+      ntitle: pickTitle("fresh", s), body: "", actionHint: rich ? "发第一条消息启动 →" : "", ...base };
   }
   const durMin = waitMin; /* BUG1：真实时长不封顶 */
   return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲 " + when, lastUser: "", preview: "", unread: false,

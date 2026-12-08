@@ -133,8 +133,8 @@ describe("maskStateOf · waitsub 状态（err > work > waitsub > reply > waityou
     expect(maskStateOf(parentSession(), W, A, 1).key).toBe("waitsub");
   });
 
-  it("m2: 无活跃子树时同一会话保持 idle 基线", () => {
-    expect(maskStateOf(parentSession(), W, A, 0).key).toBe("idle");
+  it("m2: 无活跃子树时回落基线（R3 后 bare 会话判 fresh 新会话，不再 idle）", () => {
+    expect(maskStateOf(parentSession(), W, A, 0).key).toBe("fresh");
   });
 
   it("m3: 父自身 running → work 优先于 waitsub", () => {
@@ -234,8 +234,8 @@ describe("maskStateOf · waitsub 状态（err > work > waitsub > reply > waityou
     expect(st.ratio).toBeLessThanOrEqual(1);
   });
 
-  it("b3(红灯·BUG1): idle 10 小时 durMin≈600 不封顶 480，ratio ≤ 1", () => {
-    const st = maskStateOf(parentSession({ lastActivityAt: Date.now() - 10 * 3_600_000 }), W, A, 0);
+  it("b3(红灯·BUG1): idle 10 小时 durMin≈600 不封顶 480，ratio ≤ 1（R3 后用仅用户消息会话命中 idle 残余路径）", () => {
+    const st = maskStateOf(parentSession({ lastActivityAt: Date.now() - 10 * 3_600_000, lastMessagePreview: "仅有的用户消息" }), W, A, 0);
     expect(st.key).toBe("idle");
     expect(st.durMin).toBeGreaterThan(590);
     expect(st.ratio).toBeLessThanOrEqual(1);

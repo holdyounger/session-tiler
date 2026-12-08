@@ -3,7 +3,7 @@ import { handleHotkey, spatialOrder } from "./hotkey.js";
 import { activeDescendants, isBusyRow } from "./session-state.js";
 import { ICON_CSS, MASK_HEAD_HTML, identOf, renderIcon, startListBadgeLayer } from "./session-icon.js";
 import { assignByTitles, matchRowsByTitle, sessionTitle } from "./pane-match.js";
-import { ageStepOf, fadeHexColor } from "./wait-fade.js";
+import { ageStepOf, fadeHexColor, barLevelOf, barFillPct, BAR_WINDOW_MIN } from "./wait-fade.js";
 import "./control-ui.css";
 const PREFS_KEY = "session-tiler.prefs.v1";
 const PINS_KEY = "session-tiler.pins.v1";
@@ -998,7 +998,9 @@ const MASK_CSS = [
     ".st-pm-nmeta{flex:none;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 48%,transparent);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
     ".st-pm-naction{flex:none;font-size:10px;color:var(--accent,#4f8cff)}",
     ".st-pmask.st-tier0 .st-pm-naction{display:none}",
-    ".st-pm-bar{height:4px;width:100%;border-radius:2px;background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 10%,transparent);overflow:hidden}",
+    ".st-pm-bar{position:relative;height:4px;width:100%;border-radius:2px;background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 10%,transparent);overflow:hidden}",
+    /* 档位刻度覆盖层：每 16.667%（=5min/30min 窗口）一条 hairline，全程可见不受填充宽度影响（小M 12-08：保留档位方便观察进度） */
+    ".st-pm-bar::after{content:\"\";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0,transparent calc(16.6667% - 1px),rgba(0,0,0,.38) calc(16.6667% - 1px),rgba(0,0,0,.38) 16.6667%)}",
     ".st-pm-bar-fill{height:100%;width:0%;border-radius:2px;background:var(--accent,#4f8cff);transition:width 400ms cubic-bezier(.22,.8,.3,1),background-color 400ms cubic-bezier(.22,.8,.3,1)}",
     ".st-pm-bar-fill[data-level=\"low\"]{background:#4caf50}",
     ".st-pm-bar-fill[data-level=\"mid\"]{background:#ffb74d}",
@@ -1310,9 +1312,12 @@ function renderMask(mp, s, st, paneTitle, hotkey) {
         nmeta.textContent = st.durCapLabel + " " + fmtDur(st.durMin) + (st.unread ? " · 有未读消息" : "");
     const barFill = mp.mask.querySelector(".st-pm-bar-fill");
     /* P1B：切换安静窗（1s）内跳过强度条样式写入——每 tick 触发 width/bg 400ms 过渡是切换期过渡泛滥源之一 */
+    /* REQ-20261207-wait-fade 终版：耗尽式年龄条（统一 30min 窗口 + 紧急度三色 + CSS 档位刻度 ::after）。Math.max(4) 残宽移除（PM v2.2 归零语义），cap 后空条+轨道静默端态，永不卡死满宽 */
     if (barFill && Date.now() >= switchQuietUntil) {
-        barFill.style.width = Math.max(4, Math.round(st.ratio * 100)) + "%";
-        barFill.dataset.level = st.level;
+        const barLvl = barLevelOf(st.durMin / BAR_WINDOW_MIN);
+        barFill.style.width = barFillPct(st.durMin) + "%";
+        barFill.dataset.level = barLvl;
+        barFill.style.opacity = st.durMin >= BAR_WINDOW_MIN ? "0.35" : "";
     }
     const action = mp.mask.querySelector(".st-pm-naction");
     if (action)

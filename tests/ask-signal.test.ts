@@ -109,3 +109,31 @@ describe("maskStateOf · askyou 优先级（err > askyou > work > waitsub > repl
     expect(st.key).toBe("askyou");
   });
 });
+
+describe("maskStateOf · fresh 新会话态（R3：/new 未启动 ≠ 空闲）", () => {
+  const W2 = 320;
+  const A2 = 0.2;
+
+  it("d1(红灯): 无助手输出且无消息预览 → fresh「新会话」而非 idle", () => {
+    const s = { key: "agent:main:dashboard:fresh-test", lastActivityAt: Date.now() } as Parameters<typeof maskStateOf>[0];
+    const st = maskStateOf(s, W2, A2, 0, 400, false);
+    expect(st.key).toBe("fresh");
+    expect(st.label).toBe("新会话");
+    expect(st.meta).toContain("待开工");
+    expect(st.actionHint).toBe("发第一条消息启动 →");
+  });
+
+  it("d2(反向守卫): 有助手输出仍 waityou（fresh 只吃从未启动的会话）", () => {
+    const s = {
+      key: "agent:main:dashboard:fresh-test2",
+      lastActivityAt: Date.now(),
+      lastAssistantMessage: { text: "答复", timestamp: Date.now() },
+    } as Parameters<typeof maskStateOf>[0];
+    expect(maskStateOf(s, W2, A2, 0, 400, false).key).toBe("waityou");
+  });
+
+  it("d3(反向守卫): 无 askPending/waitsub 时 fresh 不抢更高优先级", () => {
+    const s = { key: "agent:main:dashboard:fresh-test3", lastActivityAt: Date.now(), unread: true } as Parameters<typeof maskStateOf>[0];
+    expect(maskStateOf(s, W2, A2, 0, 400, false).key).toBe("reply");
+  });
+});

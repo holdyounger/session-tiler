@@ -6,6 +6,7 @@ import {
   type ControlUiViewContext,
 } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder, type HotkeyDeps, type HotkeySlot } from "./hotkey.js";
+import { dragManualState, manualGate, enterManualLatch, clearManualLatch } from "./drag-manual.js";
 import { startUserRailLayer } from "./user-rail.js";
 import { activeDescendants, isBusyRow, type SubBusyRow } from "./session-state.js";
 import { detectAskSignal } from "./ask-signal.js";
@@ -1677,7 +1678,22 @@ export function balanceTick(host: ControlUiHost): void {
     for (const v of document.querySelectorAll<HTMLElement>(".chat-split-view")) v.classList.remove("st-balance-on");
     return;
   }
-  for (const v of document.querySelectorAll<HTMLElement>(".chat-split-view")) v.classList.add("st-balance-on");
+  /* REQ-20261208-drag-resize 手动态门禁：拽拽期/手动态停写（摘 st-balance-on 禁过渡，D8 跟手）；
+     聚焦/结构变化清 latch → 落入下方全量写入（320ms 过渡回归，spec 行为 4）；
+     防误清：view/聚焦/窗格数三者全变才清（spec 绝对不能发生 #4） */
+  const viewEl = document.querySelector<HTMLElement>(".chat-split-view");
+  const gate = manualGate(dragManualState, {
+    view: viewEl,
+    focusKey: host.sessions.selectedKey,
+    cells: viewEl ? viewEl.querySelectorAll(":scope > .chat-split-view__cell").length : 0,
+  });
+  const views = [...document.querySelectorAll<HTMLElement>(".chat-split-view")];
+  if (gate.clearLatch) clearManualLatch(dragManualState);
+  if (gate.suspend) {
+    for (const v of views) v.classList.remove("st-balance-on");
+    return;
+  }
+  for (const v of views) v.classList.add("st-balance-on");
   refreshSubBusy(host); // REQ-20261207-waitsub：调衡权重前重算
   const colEls = [...document.querySelectorAll<HTMLElement>(".chat-split-view__column")];
   if (!colEls.length) return;
@@ -1776,7 +1792,25 @@ function startBalanceLayer(host: ControlUiHost): () => void {
   };
   const timer = window.setInterval(tick, 500);
   tick();
-  return () => window.clearInterval(timer);
+  /* REQ-20261208-drag-resize 手动态事件接线：divider 事件 bubbles+composed → document 捕获可达
+     （调研二轮 §2.4 主通道）；resize-start 拽拽帧停写+摘 st-balance-on（D8 跟手），
+     resize-end 进入手动态 latch（绑定当前聚焦，D3 退出条件由 balanceTick 门禁按帧判定） */
+  const onResizeStart = (): void => {
+    dragManualState.dragging = true;
+    for (const v of document.querySelectorAll<HTMLElement>(".chat-split-view")) v.classList.remove("st-balance-on");
+  };
+  const onResizeEnd = (): void => {
+    dragManualState.dragging = false;
+    const view = document.querySelector<HTMLElement>(".chat-split-view");
+    enterManualLatch(dragManualState, view, host.sessions.selectedKey, view ? view.querySelectorAll(":scope > .chat-split-view__cell").length : 0);
+  };
+  document.addEventListener("resize-start", onResizeStart, { capture: true });
+  document.addEventListener("resize-end", onResizeEnd, { capture: true });
+  return () => {
+    window.clearInterval(timer);
+    document.removeEventListener("resize-start", onResizeStart, { capture: true });
+    document.removeEventListener("resize-end", onResizeEnd, { capture: true });
+  };
 }
 
 function startMaskLayer(host: ControlUiHost): () => void {

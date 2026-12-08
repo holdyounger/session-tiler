@@ -28,7 +28,7 @@ export const ICON_CSS = [
     ".st-pmask.st-tier2 .st-ico-glyph{height:18px;min-width:18px;font-size:11px}",
     ".st-pmask.st-tier2 .st-ico-num{height:18px;min-width:18px;font-size:11px}",
     /* rich/richv 撞位避让：该档蒙版头部右侧已有 hotkey 角标（同源同值）→ 隐藏序号方块避免双徽章；压缩蒙版无角标保留 */
-    ".st-pmask.st-rich .st-ico-num,.st-pmask.st-richv .st-ico-num{display:none}",
+    ".st-pmask.st-rich .st-ico-num{display:none}",
     /* tier0 特例（§5.7 算账）：行 gap 6→4、dot 8→6——40px 地板名称归零、icon 完整不裁切 */
     ".st-pmask.st-tier0 .st-pm-head{gap:4px}",
     ".st-pmask.st-tier0 .st-pm-head > .st-pm-dot{width:6px;height:6px}",

@@ -102,7 +102,9 @@
   var TITLE_POOLS = {
     reply: ["已回复你的问题", "有新回复等你查看", "给你回了消息"],
     waityou: ["等你下一步指示", "等你发话", "停在你这里", "轮到你输入了"],
+    fresh: ["新会话", "待你启动", "还没开工"],
     err: ["任务执行失败"],
+    askyou: ["等你选择", "挂着问题等你答", "需要你拍板"],
     work: ["正在执行任务"],
     waitsub: ["子任务执行中"],
     idle: ["空闲会话"]
@@ -114,7 +116,7 @@
     for (const ch of s?.key ?? "") h = h * 31 + ch.charCodeAt(0) >>> 0;
     return pool[h % pool.length];
   }
-  function maskStateOf(s, paneWidth, area, subCount = 0, paneHeight = 0, opts = {}) {
+  function maskStateOf(s, paneWidth, area, subCount = 0, paneHeight = 0, askPending = false, opts = {}) {
     const tier = paneWidth < 220 ? 0 : paneWidth < 316 ? 1 : 2;
     const rich = paneHeight >= 320 && paneWidth >= 316;
     const richV = !rich && paneHeight >= 320 && paneWidth < 220;
@@ -146,6 +148,26 @@
         ntitle: pickTitle("err", s),
         body: s.lastMessagePreview ? clipText(s.lastMessagePreview, tier === 0 ? 40 : tier === 1 ? 90 : 170) : "任务执行失败",
         actionHint: "点击查看出错现场 →",
+        ...base
+      };
+    }
+    if (askPending) {
+      const durMin2 = waitMin;
+      return {
+        key: "askyou",
+        label: "等你选择",
+        badgeCls: "askyou",
+        meta: "等了 " + when,
+        lastUser,
+        preview,
+        unread,
+        durMin: durMin2,
+        durCapLabel: "已等",
+        ratio: Math.min(durMin2 / DUR_CAPS.WAIT, 1),
+        level: durMin2 < DUR_CAPS.WAIT * 0.4 ? "low" : durMin2 < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
+        ntitle: pickTitle("askyou", s),
+        body: preview || "需要你选择",
+        actionHint: "点击去选择 →",
         ...base
       };
     }
@@ -229,6 +251,26 @@
         ntitle: pickTitle("waityou", s),
         body: preview,
         actionHint: "",
+        ...base
+      };
+    }
+    if (!s.lastAssistantMessage && !s.lastMessagePreview) {
+      const durMin2 = waitMin;
+      return {
+        key: "fresh",
+        label: "新会话",
+        badgeCls: "idle",
+        meta: "刚创建 · 待开工",
+        lastUser: "",
+        preview: "",
+        unread: false,
+        durMin: durMin2,
+        durCapLabel: "已创建",
+        ratio: 0,
+        level: "neutral",
+        ntitle: pickTitle("fresh", s),
+        body: "",
+        actionHint: rich ? "发第一条消息启动 →" : "",
         ...base
       };
     }

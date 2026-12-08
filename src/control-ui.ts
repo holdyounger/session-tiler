@@ -10,6 +10,7 @@ import { dragManualState, manualGate, enterManualLatch, clearManualLatch } from 
 import { startUserRailLayer } from "./user-rail.js";
 import { activeDescendants, isBusyRow, type SubBusyRow } from "./session-state.js";
 import { detectAskSignal } from "./ask-signal.js";
+import { extractPrevPoints, extractSteps, prevViewOf } from "./prev-extract.js";
 import { ICON_CSS, MASK_HEAD_HTML, identOf, renderIcon, startListBadgeLayer, type ListBadgeRuntime } from "./session-icon.js";
 import { assignByTitles, matchRowsByTitle, sessionTitle, type PaneAssign, type PaneBind } from "./pane-match.js";
 import { ageStepOf, fadeHexColor, barLevelOf, barFillPct, BAR_WINDOW_MIN } from "./wait-fade.js";
@@ -1085,6 +1086,19 @@ const LAYOUT_ANIM_CSS = [
   ".chat-split-view__cell.st-just-moved,.st-pane.st-just-moved{animation:st-breathe-ring 260ms cubic-bezier(.22,.8,.3,1)}",
   "@keyframes st-breathe-ring{from{outline-color:rgba(79,140,255,.45)}to{outline-color:transparent}}",
   "@media (prefers-reduced-motion: reduce){.st-balance-on .chat-split-view__cell,.st-pane,.chat-split-view__column{transition:none !important}.chat-split-view__cell.st-just-moved,.st-pane.st-just-moved{animation:none !important}}",
+  /* ---- V7 γ 单面（redesign-v7-mainline 同构）：steps 清单行 + prev 增量要点行 + ntitle 状态 accent ---- */
+  ".st-pm-nbody{display:flex;flex-direction:column;gap:6px;overflow:hidden;font-size:13px;line-height:1.65;color:rgba(228,230,234,.88)}",
+  ".st-pmask.st-tier0 .st-pm-nbody{font-size:12.5px;line-height:1.6}",
+  ".st-pm-nbody .st-step{display:flex;gap:8px;align-items:flex-start}",
+  ".st-pm-nbody .st-step .si{flex:none;font-size:12px;line-height:1.5}",
+  ".st-pm-nbody .st-step .sa{flex:1;min-width:0;font-weight:600}",
+  ".st-pm-nbody .st-step .sa .sd{margin-top:2px;font-size:10.5px;font-weight:400;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 55%,transparent)}",
+  ".st-pm-nbody .st-point{padding:4px 8px;border-left:3px solid var(--pt-c,transparent);background:color-mix(in srgb,var(--pt-c,transparent) 8%,transparent);border-radius:4px}",
+  ".st-pm-nbody .st-point .pt{display:block;font:9px ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--pt-c,#8a93a3);margin-bottom:2px}",
+  ".st-pm-nbody .st-point .px{font-size:12.5px}",
+  ".st-pm-nbody .tone-amber{--pt-c:#ffb74d}.st-pm-nbody .tone-green{--pt-c:#4caf50}.st-pm-nbody .tone-blue{--pt-c:#4f8cff}.st-pm-nbody .tone-red{--pt-c:#ef5350}.st-pm-nbody .tone-purple{--pt-c:#ab47bc}.st-pm-nbody .tone-teal{--pt-c:#26a69a}.st-pm-nbody .tone-gray{--pt-c:#8a93a3}",
+  ".st-pm-nbody .st-points-collapsed{font-size:11px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 55%,transparent)}",
+  ".st-pm-ntitle{border-left:3px solid var(--st-side,transparent);padding-left:9px;border-radius:3px;background:color-mix(in srgb,var(--st-side,transparent) 7%,transparent)}",
 ].join("\n");
 
 /** 布局变化呼吸反馈：变化的窗格 outline 微亮→消退（变化微呼吸，柔和档位伴生效果） */
@@ -1502,10 +1516,49 @@ function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, pa
   /* P1 通知卡：标题 / 摘要正文 / 时长元数据 / 强度条 / 动作提示 */
   const ntitle = mp.mask.querySelector<HTMLElement>(".st-pm-ntitle");
   if (ntitle) ntitle.textContent = st.ntitle;
+  /* V7 γ：steps 结构化清单 + prev 增量要点（状态驱动展开/折叠/隐藏）替代字墙正文（redesign-v7-mainline γ 区同构） */
   const nbody = mp.mask.querySelector<HTMLElement>(".st-pm-nbody");
-  if (nbody) { nbody.textContent = st.body; nbody.title = st.body; nbody.style.display = st.rich && !st.body ? "none" : ""; }
+  const srcText = s?.lastAssistantMessage?.text || st.body || "";
+  const lifecycle = st.key === "fresh" || st.key === "idle";
+  if (nbody) {
+    if (!srcText || lifecycle) { nbody.style.display = "none"; nbody.replaceChildren(); }
+    else {
+      nbody.style.display = "";
+      const rows = extractSteps(srcText);
+      const covered = rows.map((r) => r.title + " " + r.detail).join(" ");
+      const points = extractPrevPoints(srcText, { covered });
+      const pv = prevViewOf(st.key, points);
+      const frag = document.createDocumentFragment();
+      for (const r of rows) {
+        const row = document.createElement("div"); row.className = "st-step";
+        const si = document.createElement("span"); si.className = "si"; si.textContent = r.mark; row.appendChild(si);
+        const sa = document.createElement("div"); sa.className = "sa";
+        const t = document.createElement("div"); t.textContent = r.title; sa.appendChild(t);
+        if (r.detail) { const sd = document.createElement("div"); sd.className = "sd"; sd.textContent = r.detail; sa.appendChild(sd); }
+        row.appendChild(sa); frag.appendChild(row);
+      }
+      if (pv.mode === "expanded") for (const p of pv.rows) {
+        const pt = document.createElement("div"); pt.className = "st-point tone-" + p.tone;
+        const tag = document.createElement("span"); tag.className = "pt"; tag.textContent = p.tag; pt.appendChild(tag);
+        const px = document.createElement("span"); px.className = "px"; px.textContent = p.txt; pt.appendChild(px);
+        frag.appendChild(pt);
+      } else if (pv.mode === "collapsed") {
+        const c = document.createElement("div"); c.className = "st-points-collapsed"; c.textContent = "增量要点 ×" + pv.rows.length; frag.appendChild(c);
+      }
+      nbody.replaceChildren(frag);
+    }
+  }
   const nmeta = mp.mask.querySelector<HTMLElement>(".st-pm-nmeta");
-  if (nmeta) nmeta.textContent = st.durCapLabel + " " + fmtDur(st.durMin) + (st.unread ? " · 有未读消息" : "");
+  if (nmeta) {
+    /* V7 分组/仓库（降级：tier0 只显 repo，tier1/2 全显 group·repo）——SessionRow 现成字段（D3 结案） */
+    /* D3 注：groups/worktree/repository 字段在新版 gateway schema 存在，本仓 pin 的 plugin-sdk 类型未含——
+       结构化安全读 + 缺席优雅降级（不阻塞旧版 gateway） */
+    const row = s as ControlUiSession & { groups?: { groupId: string }[]; worktree?: { repoRoot?: string }; workspaceDir?: string };
+    const repo = row?.worktree?.repoRoot ? row.worktree.repoRoot.split("/").filter(Boolean).pop() : row?.workspaceDir ? row.workspaceDir.split("/").filter(Boolean).pop() : "";
+    const group = row?.groups?.length ? row.groups[row.groups.length - 1].groupId : "";
+    const gr = st.tier === 0 ? (repo || "") : [group, repo].filter(Boolean).join(" · ");
+    nmeta.textContent = st.durCapLabel + " " + fmtDur(st.durMin) + (gr ? " · " + gr : "") + (st.unread ? " · 有未读消息" : "");
+  }
   const barFill = mp.mask.querySelector<HTMLElement>(".st-pm-bar-fill");
   /* P1B：切换安静窗（1s）内跳过强度条样式写入——每 tick 触发 width/bg 400ms 过渡是切换期过渡泛滥源之一 */
   /* REQ-20261207-wait-fade 终版：耗尽式年龄条（统一 30min 窗口 + 紧急度三色 + CSS 档位刻度 ::after）。Math.max(4) 残宽移除（PM v2.2 归零语义），cap 后空条+轨道静默端态，永不卡死满宽 */

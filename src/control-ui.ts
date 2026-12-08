@@ -1691,8 +1691,10 @@ export function balanceTick(host: ControlUiHost): void {
   if (gate.clearLatch) clearManualLatch(dragManualState);
   if (gate.suspend) {
     for (const v of views) v.classList.remove("st-balance-on");
+    enforceManualFlex(); /* 手动态期间主动执行拖拽终态几何快照（顶回宿主旧 state 还原） */
     return;
   }
+  stripManualFlex(); /* 清 latch：剥离快照 inline，自动调衡 var 机制重获主权 */
   for (const v of views) v.classList.add("st-balance-on");
   refreshSubBusy(host); // REQ-20261207-waitsub：调衡权重前重算
   const colEls = [...document.querySelectorAll<HTMLElement>(".chat-split-view__column")];
@@ -1781,6 +1783,39 @@ function startLayoutAnimCss(): (() => void) | null {
   };
 }
 
+/* ---- 手动态拖拽终态快照（REQ-20261208-drag-resize 补充）：宿主 fork 缺陷（resize-end 持久化旧权重，
+    53ad9a013 已修但 UI swap 未上线）会让快照重建按旧 state 还原拖拽结果——插件在手动态期间
+    主动执行 resize-end 瞬间观测到的真实几何（各列/各格 computed flexGrow），顶回宿主还原；
+    清 latch 时剥离快照 inline，交还 var 机制。宿主 UI swap 上线后本快照层自然闲置（无变化可顶） */
+let manualFlexPairs: { el: HTMLElement; grow: string }[] = [];
+
+/** resize-end 瞬间快照：全部列与格的 computed flexGrow（含宿主拖拽直写结果） */
+function captureManualFlex(view: HTMLElement | null): void {
+  manualFlexPairs = [];
+  if (!view) return;
+  const els = [
+    ...view.querySelectorAll<HTMLElement>(".chat-split-view__column, :scope > .chat-split-view__cell"),
+  ];
+  els.forEach((el) => {
+    const grow = getComputedStyle(el).flexGrow;
+    if (grow && grow !== "0") manualFlexPairs.push({ el, grow });
+  });
+}
+
+/** 手动态期间逐 tick 顶回快照（宿主快照重建按旧 state 写 inline 时立即覆盖） */
+function enforceManualFlex(): void {
+  manualFlexPairs = manualFlexPairs.filter((p) => p.el.isConnected);
+  for (const p of manualFlexPairs) {
+    if (p.el.style.flexGrow !== p.grow) p.el.style.flexGrow = p.grow;
+  }
+}
+
+/** 清 latch：剥离快照 inline flex，交还自动调衡 var 机制 */
+function stripManualFlex(): void {
+  for (const p of manualFlexPairs) if (p.el.isConnected) p.el.style.removeProperty("flex-grow");
+  manualFlexPairs = [];
+}
+
 /* ---- 格级调衡独立层（REQ-20261207 修复：原寄生在 maskTick 末尾，蒙版关闭时 if(!layer) return 导致调衡整条死链）---- */
 function startBalanceLayer(host: ControlUiHost): () => void {
   const tick = () => {
@@ -1803,6 +1838,7 @@ function startBalanceLayer(host: ControlUiHost): () => void {
     dragManualState.dragging = false;
     const view = document.querySelector<HTMLElement>(".chat-split-view");
     enterManualLatch(dragManualState, view, host.sessions.selectedKey, view ? view.querySelectorAll(":scope > .chat-split-view__cell").length : 0);
+    captureManualFlex(view); /* 拖拽终态几何快照：宿主 fork 缺陷（resize-end 持久化旧权重）未上线前，由插件主动执行快照保拖拽结果 */
   };
   document.addEventListener("resize-start", onResizeStart, { capture: true });
   document.addEventListener("resize-end", onResizeEnd, { capture: true });

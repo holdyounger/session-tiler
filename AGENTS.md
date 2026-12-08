@@ -71,6 +71,19 @@ node tests/run-all.mjs                        # 实验室回归 harness（worksp
 - 依赖宿主语义的疑点先查 `temp/session-tiler-qa/HOST-SEMANTICS.md`（openclaw@2026.11.13 bundle 行级证据）
 - 每条修复：「红灯复现 → 修复 → 绿灯」三段齐备，回归基线（REGRESSION-BASELINE）逐条更新
 
+## Demo 创建与本地服务（4173/4174，2026-12-08）
+
+> 背景：4173 服务根 = 主仓工作区 `Docs/`（静态目录服务），demo 写到别处（worktree/子仓）就等于没挂。本节是 demo 从创建到可访问的强制流程。
+
+- **落位**：demo 一律写进主仓工作区 `Docs/`（worktree 的 Docs 不会被 4173 服务；richv 线专属 demo 例外，放 `st-richv-demo/Docs` 走 4174）
+- **服务**：4173 = `python3 ~/.openclaw/workspace/scripts/serve-docs.py --port 4173 --bind 0.0.0.0 --directory <主仓>/Docs`（进程见 `ss -tlnp | grep 4173`）；4174 = `python3 -m http.server 4174 --bind 127.0.0.1`（cwd = st-richv-demo/Docs）。挂了按原参数原目录重启，不换端口
+- **创建后三件套（缺一不可）**：
+  1. 验证可达：`curl -s -o /dev/null -w '%{http_code}' http://localhost:4173/<相对路径>` 必须 200——写完 ≠ 可访问，路径大小写/子目录都要验
+  2. 补导航：在 `Docs/index.html` 对应分组追加一行条目（导航页是唯一入口，不补 = 找不到）；index.html 是共享文件，只追加不重排他人分组
+  3. 同批提交：demo 文件 + index.html 一起 commit（commit 是私有边界）
+- **命名**：需求名前缀 kebab-case；换名绕缓存时旧版保留并双链（版本留存纪律，见 workspace AGENTS.md「Demo 版本留存纪律」）
+- **交付**：给小M 的报告直接附 `http://localhost:4173/<路径>` 完整链接，不给相对路径
+
 ## 边界与禁止事项
 
 - 公司内部代码目录纪律不适用于本仓库（公开开源插件），但 workspace 全局红线仍然有效

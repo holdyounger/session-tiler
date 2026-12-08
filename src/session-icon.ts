@@ -1,4 +1,5 @@
 import type { ControlUiSession } from "openclaw/plugin-sdk/control-ui";
+import { layerOff, profSpan } from "./prof.js";
 
 /* ------------------------------------------------------------------ */
 /* 会话身份 Icon（方案 A：标题哈希色 + 字形 tile · 压缩态识别锚点）      */
@@ -122,7 +123,7 @@ export function startListBadgeLayer(doc: Document): ListBadgeRuntime {
   doc.head.append(styleEl);
   let entries: Array<{ key: string; seq: number; hue: number }> = [];
   let raf = 0;
-  const decorate = (): void => {
+  const decorateInner = (): void => {
     raf = 0;
     const byKey = new Map(entries.map((e) => [e.key, e] as const));
     doc.querySelectorAll<HTMLElement>(ROW_SEL).forEach((row) => {
@@ -150,6 +151,7 @@ export function startListBadgeLayer(doc: Document): ListBadgeRuntime {
       if (!b.closest(ROW_SEL)) b.remove();
     });
   };
+  const decorate = (): void => profSpan("listBadge", decorateInner);
   const schedule = (): void => {
     if (raf) return;
     const w = doc.defaultView;
@@ -178,6 +180,11 @@ export function startListBadgeLayer(doc: Document): ListBadgeRuntime {
 /** 渲染：双元素（字形药丸=类别 + 序号方块=个体身份/热键位）；独立签名 hue:glyph:seq 幂等，
  *  签名不变零 DOM 写入；tier 尺寸/撞位隐藏由 CSS class 承载，永不在此写（§5.6，demo renderIcon 同构）。 */
 export function renderIcon(sink: IconSink, s: ControlUiSession | null, fallbackTitle: string, seq = ""): void {
+  if (layerOff("disableIcon")) return; // prof: A/B 关层——icon 装饰器零写入
+  profSpan("renderIcon", () => renderIconInner(sink, s, fallbackTitle, seq));
+}
+
+function renderIconInner(sink: IconSink, s: ControlUiSession | null, fallbackTitle: string, seq = ""): void {
   const { hue, glyph } = identOf(s, fallbackTitle);
   const sig = hue + ":" + glyph + ":" + seq;
   if (sink.lastIconSig === sig) return;

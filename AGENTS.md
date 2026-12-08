@@ -19,6 +19,9 @@
 npm install                                   # 注意：内网镜像对 openclaw/typescript 等常 502，
                                               # 受阻时改用 --registry=https://registry.npmjs.org 装同版本依赖
 npm run build                                 # tsc + openclaw plugins build（产物进 dist/，清单自动更新）
+scripts/deploy-from-ci.sh                      # 部署唯一路径（CI 绿 artifact → EXT → reload）
+                                               # ⚠️ 禁止本地构建直接 rsync 部署：产物必须来自 CI 验证过的 artifact
+                                               #    （2026-12-08 方案2，小M 拍板；CI 失败 = 无部署资格）
 npm run validate                              # openclaw plugins validate --json（期望 valid:true）
 npx tsc -p tsconfig.json --noEmit             # 严格类型检查（门禁①）
 node tests/run-all.mjs                        # 实验室回归 harness（workspace temp/session-tiler-qa/tests）

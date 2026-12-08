@@ -1326,7 +1326,7 @@ export function resolvePaneSession(host: ControlUiHost, el: HTMLElement): Contro
 }
 
 type MaskView = {
-  key: "work" | "waitsub" | "reply" | "err" | "askyou" | "waityou" | "idle";
+  key: "work" | "waitsub" | "reply" | "err" | "askyou" | "waityou" | "fresh" | "idle";
   label: string;
   badgeCls: string;
   meta: string;
@@ -1357,6 +1357,7 @@ const DUR_CAPS = { WAIT: 30, RUN: 10, ERR: 60, IDLE: 480 } as const;
 const TITLE_POOLS: Record<MaskView["key"], readonly string[]> = {
   reply: ["已回复你的问题", "有新回复等你查看", "给你回了消息"],
   waityou: ["等你下一步指示", "等你发话", "停在你这里", "轮到你输入了"],
+  fresh: ["新会话", "待你启动", "还没开工"],
   err: ["任务执行失败"],
   askyou: ["等你选择", "挂着问题等你答", "需要你拍板"],
   work: ["正在执行任务"],
@@ -1438,6 +1439,15 @@ export function maskStateOf(s: ControlUiSession | null, paneWidth: number, area:
     return { key: "waityou", label: "等你输入", badgeCls: "waityou", meta: "等了 " + when, lastUser, preview, unread: false,
       durMin, durCapLabel: "已等", ratio: Math.min(durMin / DUR_CAPS.WAIT, 1), level: durMin < DUR_CAPS.WAIT * 0.4 ? "low" : durMin < DUR_CAPS.WAIT * 0.75 ? "mid" : "high",
       ntitle: pickTitle("waityou", s), body: preview, actionHint: "", ...base };
+  }
+  /* fresh（REQ-20261208 R3，小M 15:34）：/new 新建从未启动的会话不是「空闲」——
+     无助手输出且无消息预览 → 「新会话 · 待开工」，复用 idle 灰板不新增色相、无动效，
+     优先级仅高于 idle（其余态条件均不命中才会到这） */
+  if (!s.lastAssistantMessage && !s.lastMessagePreview) {
+    const durMin = waitMin;
+    return { key: "fresh", label: "新会话", badgeCls: "idle", meta: "刚创建 · 待开工", lastUser: "", preview: "", unread: false,
+      durMin, durCapLabel: "已创建", ratio: 0, level: "neutral",
+      ntitle: pickTitle("fresh", s), body: "", actionHint: rich ? "发第一条消息启动 →" : "", ...base };
   }
   const durMin = waitMin; /* BUG1：真实时长不封顶 */
   return { key: "idle", label: "空闲", badgeCls: "idle", meta: "空闲 " + when, lastUser: "", preview: "", unread: false,

@@ -1461,7 +1461,7 @@ export function maskStateOf(s: ControlUiSession | null, paneWidth: number, area:
 }
 
 /* REQ-20261207-wait-fade：六态语义色表（与 MASK_CSS 同源，衰减注入用）；reply 无专属点色（默认灰）不注入 */
-const ST_SIDE_HEX: Record<MaskView["key"], string> = { work: "#4caf50", reply: "#4f8cff", waityou: "#ffb74d", err: "#ef5350", waitsub: "#26a69a", askyou: "#ab47bc", idle: "#5c636e" };
+const ST_SIDE_HEX: Record<MaskView["key"], string> = { work: "#4caf50", reply: "#4f8cff", waityou: "#ffb74d", err: "#ef5350", waitsub: "#26a69a", askyou: "#ab47bc", idle: "#5c636e", fresh: "#5c636e" };
 const ST_DOT_HEX: Partial<Record<MaskView["key"], string>> = { work: "#4caf50", err: "#ef5350", waityou: "#ffb74d", waitsub: "#26a69a", askyou: "#ab47bc" };
 
 function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, paneTitle: string, hotkey: string): void {
@@ -1880,8 +1880,6 @@ let manualFlexPairs: { el: HTMLElement; grow: string }[] = [];
 /** resize-end 瞬间快照：全部列与格的 computed flexGrow（含宿主拖拽直写结果） */
 function captureManualFlex(view: HTMLElement | null): void {
   manualFlexPairs = [];
-}
-
   if (!view) return;
   const els = [
     ...view.querySelectorAll<HTMLElement>(".chat-split-view__column, :scope > .chat-split-view__cell"),
@@ -1904,6 +1902,7 @@ function enforceManualFlex(): void {
 function stripManualFlex(): void {
   for (const p of manualFlexPairs) if (p.el.isConnected) p.el.style.removeProperty("flex-grow");
   manualFlexPairs = [];
+}
 
 /** P1C 门控判定（export 供测试）：hidden 且失焦才全局禁过渡；hidden+有焦点=遮挡误判/临时遮挡，保留动画 */
 export function hiddenGateActive(hidden: boolean, hasFocus: boolean): boolean {

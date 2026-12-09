@@ -1216,7 +1216,7 @@ const MASK_CSS = [
   ".st-pmask.st-h .st-pm-nmeta{flex:0 0 auto}",
   ".st-pmask.st-h .st-pm-naction{flex:0 0 auto}",
   ".st-pmask.st-h .st-pm-nbody,.st-pmask.st-h .st-pm-user,.st-pmask.st-h .st-pm-sep{display:none!important}",
-  "/* REQ-20261209 st-h 横条档恢复细底条（demo sh 同构） */
+  "/* REQ-20261209 st-h 横条档恢复细底条（demo sh 同构） */",
   ".st-pmask.st-h .st-pm-bar{position:absolute;left:0;right:0;bottom:0;height:3px;flex:none}",
 ].join("\n");
 

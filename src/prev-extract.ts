@@ -101,6 +101,20 @@ function sentencesOf(text: string): string[] {
 const STEP_TITLE_MAX = 48;
 
 /** 段 → 步骤行：title=首个冒号前短语（无冒号取句首一段），detail=余部（去尾句号） */
+/** REQ-20261209 小M：步骤行语义 icon（demo sv-steps 观感对齐）——真机自由文本无显式 lead 符号时按关键词推导 */
+const SEMANTIC_MARKS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/(完成|通过|成功|全绿|已部署|已上线|已合入|done|pass)/i, "\u2705"],
+  [/(失败|报错|错误|出错|fail|error|阻塞|挡住)/i, "\u274c"],
+  [/(警告|风险|注意|告警|warn)/i, "\u26a0\ufe0f"],
+  [/(修复|修理|排查|定位|fix|修复方案)/i, "\ud83d\udd27"],
+  [/(推送|镜像|发布|发版|push|deploy)/i, "\ud83d\udcce"],
+  [/(排期|计划|待办|待拍板|拍板|跟进|todo|下一步)/i, "\ud83d\udccb"],
+  [/(正在|执行|运行|进行中|running|施工)/i, "\u25b6\ufe0f"],
+];
+function semanticMark(title: string, fallback: string): string {
+  for (const [re, mark] of SEMANTIC_MARKS) if (re.test(title)) return mark;
+  return fallback || "\u00b7";
+}
 function toStepRow(seg: string): StepRow {
   const { mark, rest } = peelMark(seg);
   const colonAt = rest.search(/[：:]/);
@@ -115,7 +129,7 @@ function toStepRow(seg: string): StepRow {
     detail = dotAt >= 0 ? rest.slice(dotAt + 1).replace(/[。]\s*$/, "").trim() : "";
   }
   return {
-    mark: mark || "·",
+    mark: semanticMark(title || "", mark),
     title: clip(title || "（无标题）", STEP_TITLE_MAX),
     detail: clip(detail, 120),
   };
@@ -135,7 +149,7 @@ export function extractSteps(text: string, maxSteps = 8): StepRow[] {
     } else if (!fallbackDone) {
       // 纯段落块：整块一次回退成句子行（连续纯段落只回退一次，防止正文淹没步骤）
       for (const s of sentencesOf(seg)) {
-        rows.push({ mark: "·", title: clip(s, STEP_TITLE_MAX), detail: "" });
+        rows.push({ mark: semanticMark(s, ""), title: clip(s, STEP_TITLE_MAX), detail: "" });
         if (rows.length >= maxSteps) return rows.slice(0, maxSteps);
       }
       fallbackDone = true;

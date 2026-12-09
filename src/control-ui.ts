@@ -1092,7 +1092,7 @@ const LAYOUT_ANIM_CSS = [
   ".st-pm-nbody .st-point .px{font-size:12.5px}",
   ".st-pm-nbody .tone-amber{--pt-c:#ffb74d}.st-pm-nbody .tone-green{--pt-c:#4caf50}.st-pm-nbody .tone-blue{--pt-c:#4f8cff}.st-pm-nbody .tone-red{--pt-c:#ef5350}.st-pm-nbody .tone-purple{--pt-c:#ab47bc}.st-pm-nbody .tone-teal{--pt-c:#26a69a}.st-pm-nbody .tone-gray{--pt-c:#8a93a3}",
   ".st-pm-nbody .st-points-collapsed{font-size:11px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 55%,transparent)}",
-  ".st-pm-ntitle{border-left:3px solid var(--st-side,transparent);padding-left:9px;border-radius:3px;background:color-mix(in srgb,var(--st-side,transparent) 7%,transparent)}",
+  ".st-pm-ntitle{border-left:3px solid var(--st-side,transparent);padding-left:9px;border-radius:3px}",
 ].join("\n");
 
 /** 布局变化呼吸反馈：变化的窗格 outline 微亮→消退（变化微呼吸，柔和档位伴生效果） */
@@ -1113,32 +1113,26 @@ const MASK_CSS = [
   "[data-theme-mode=\"light\"] .st-pmask{background:linear-gradient(180deg,color-mix(in srgb,var(--st-mask-bg,#e9ebef) 72%,transparent),color-mix(in srgb,var(--st-mask-bg2,#e2e5ea) 66%,transparent))}",
   "@media (prefers-reduced-transparency: reduce){.st-pmask{background:linear-gradient(180deg,var(--st-mask-bg,#232830),var(--st-mask-bg2,#1e232b));backdrop-filter:none;-webkit-backdrop-filter:none}}",
   /* 五态底色（深色） */
-  ".st-pmask{--st-mask-bg:#232830;--st-mask-bg2:#1e232b}",
-  ".st-pmask[data-state=\"work\"]{--st-mask-bg:#1e3024;--st-mask-bg2:#182a1e}",
-  ".st-pmask[data-state=\"reply\"]{--st-mask-bg:#332a14;--st-mask-bg2:#2c2410}",
-  ".st-pmask[data-state=\"waityou\"]{--st-mask-bg:#2f2713;--st-mask-bg2:#292210}",
-  ".st-pmask[data-state=\"err\"]{--st-mask-bg:#361d1d;--st-mask-bg2:#2e1818}",
-  ".st-pmask[data-state=\"waitsub\"]{--st-mask-bg:#122b2e;--st-mask-bg2:#0e2326}",
+  ".st-pmask{--st-mask-bg:#16181d;--st-mask-bg2:#121418}",
   /* 五态底色（浅色主题：宿主 data-theme-mode=light） */
-  "[data-theme-mode=\"light\"] .st-pmask{--st-mask-bg:#e9ebef;--st-mask-bg2:#e2e5ea}[data-theme-mode=\"light\"] .st-pmask[data-state=\"work\"]{--st-mask-bg:#dfefe2;--st-mask-bg2:#d5e9d9}[data-theme-mode=\"light\"] .st-pmask[data-state=\"reply\"]{--st-mask-bg:#f8ead0;--st-mask-bg2:#f4e2c0}[data-theme-mode=\"light\"] .st-pmask[data-state=\"waityou\"]{--st-mask-bg:#f7e9cf;--st-mask-bg2:#f3e1bd}[data-theme-mode=\"light\"] .st-pmask[data-state=\"err\"]{--st-mask-bg:#f8e4e4;--st-mask-bg2:#f4d9d9}",
-  "[data-theme-mode=\"light\"] .st-pmask[data-state=\"waitsub\"]{--st-mask-bg:#d8ebe7;--st-mask-bg2:#cde5e0}",
+  "[data-theme-mode=\"light\"] .st-pmask{--st-mask-bg:#e9ebef;--st-mask-bg2:#e2e5ea}",
   /* P1 通知卡：状态色左边条（::before 相对 pmask 定位） */
-  ".st-pmask::before{content:\"\";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--st-side,#5c636e)}",
+  ".st-pmask::before{content:\"\";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--st-side,#5c636e)}",
   ".st-pmask[data-state=\"work\"]{--st-side:#4caf50}",
   ".st-pmask[data-state=\"reply\"]{--st-side:#4f8cff}",
   ".st-pmask[data-state=\"waityou\"]{--st-side:#ffb74d}",
   ".st-pmask[data-state=\"err\"]{--st-side:#ef5350}",
   ".st-pmask[data-state=\"waitsub\"]{--st-side:#26a69a}",
   /* askyou（REQ-20261208）：紫 #ab47bc「需要你决策」+ 底色呼吸（spec §3） */
-  ".st-pmask[data-state=\"askyou\"]{--st-mask-bg:#2c2033;--st-mask-bg2:#241a2b}",
   "[data-theme-mode=\"light\"] .st-pmask[data-state=\"askyou\"]{--st-mask-bg:#f2e8f8;--st-mask-bg2:#ecdff3}",
   ".st-pmask[data-state=\"askyou\"]{--st-side:#ab47bc}",
-  ".st-pmask[data-state=\"askyou\"] .st-pm-dot{background:#ab47bc;box-shadow:0 0 6px #ab47bc}",
+  ".st-pmask[data-state=\"askyou\"] .st-pm-dot{background:#ab47bc}",
   ".st-pmask[data-state=\"askyou\"] .st-pm-ntitle{color:#b869c6}",
-  "#st-mask-layer:not([data-st-anim=\"ping\"]) .st-pmask[data-state=\"askyou\"]::after{content:\"\";position:absolute;inset:0;background:#ab47bc;opacity:.08;pointer-events:none;animation:stAskBreathe 2.8s ease-in-out infinite}",
+  "#st-mask-layer:not([data-st-anim=\"ping\"]) .st-pmask[data-state=\"askyou\"] .st-pm-dot{animation:stDotPulse 2.8s ease-in-out infinite}",
+  "@keyframes stDotPulse{0%,100%{box-shadow:0 0 0 0 rgba(171,71,188,.5)}50%{box-shadow:0 0 0 5px rgba(171,71,188,0)}}",
   "#st-mask-layer[data-st-anim=\"ping\"] .st-pmask[data-state=\"askyou\"] .st-pm-ring{border-color:#ab47bc;animation:stAskPing 1.6s cubic-bezier(.22,.8,.3,1) infinite}",
   "@keyframes stAskPing{0%{transform:scale(.5);opacity:.95}70%{opacity:.35}100%{transform:scale(3.5);opacity:0}}",
-  "@media (prefers-reduced-motion: reduce){#st-mask-layer:not([data-st-anim=\"ping\"]) .st-pmask[data-state=\"askyou\"]::after{animation:none;opacity:.18}#st-mask-layer[data-st-anim=\"ping\"] .st-pmask[data-state=\"askyou\"] .st-pm-ring{animation:none}}",
+  "@media (prefers-reduced-motion: reduce){#st-mask-layer:not([data-st-anim=\"ping\"]) .st-pmask[data-state=\"askyou\"] .st-pm-dot{animation:none}#st-mask-layer[data-st-anim=\"ping\"] .st-pmask[data-state=\"askyou\"] .st-pm-ring{animation:none}}",
   /* hover 退霜：整板透明度降低露出窗格原内容 */
   ".st-pmask.st-hover{opacity:.28;transition-delay:0ms}",
   ".st-pmask{transition:opacity 220ms cubic-bezier(.22,.8,.3,1)}",

@@ -1106,7 +1106,12 @@ function markJustMoved(el: HTMLElement): void {
 const MASK_CSS = [
   "#st-mask-layer{position:fixed;inset:0;pointer-events:none;z-index:30}",
   /* 方案 B「状态热力板」：实心热力底色随状态切换（无毛玻璃），中央大号状态+份额，底部单行消息 */
-  ".st-pmask{position:fixed;overflow:hidden;border-radius:var(--radius-md,10px);pointer-events:none;display:flex;flex-direction:column;gap:6px;padding:10px 12px 9px;background:linear-gradient(180deg,var(--st-mask-bg,#232830),var(--st-mask-bg2,#1e232b));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--border) 80%,transparent)}",
+  /* 真毛玻璃（REQ-20261209 小M 拍板「需求就是真毛玻璃」；demo 基准 redesign-v9-extremes v9.3m）：
+     per-state 底色体系保留，透明度经 color-mix 注入（深色 55%/48% = Mica 深色区间）+ backdrop blur+saturate(1.8)；
+     浅色主题玻璃 tint 双态（V8.2 遗留补课，72%/66% 浅色区间）；prefers-reduced-transparency 降级回实底无 blur */
+  ".st-pmask{position:fixed;overflow:hidden;border-radius:var(--radius-md,10px);pointer-events:none;display:flex;flex-direction:column;gap:6px;padding:10px 12px 9px;background:linear-gradient(180deg,color-mix(in srgb,var(--st-mask-bg,#232830) 55%,transparent),color-mix(in srgb,var(--st-mask-bg2,#1e232b) 48%,transparent));backdrop-filter:blur(16px) saturate(1.8);-webkit-backdrop-filter:blur(16px) saturate(1.8);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--border) 80%,transparent)}",
+  "[data-theme-mode=\"light\"] .st-pmask{background:linear-gradient(180deg,color-mix(in srgb,var(--st-mask-bg,#e9ebef) 72%,transparent),color-mix(in srgb,var(--st-mask-bg2,#e2e5ea) 66%,transparent))}",
+  "@media (prefers-reduced-transparency: reduce){.st-pmask{background:linear-gradient(180deg,var(--st-mask-bg,#232830),var(--st-mask-bg2,#1e232b));backdrop-filter:none;-webkit-backdrop-filter:none}}",
   /* 五态底色（深色） */
   ".st-pmask{--st-mask-bg:#232830;--st-mask-bg2:#1e232b}",
   ".st-pmask[data-state=\"work\"]{--st-mask-bg:#1e3024;--st-mask-bg2:#182a1e}",

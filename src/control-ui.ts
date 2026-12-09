@@ -1449,6 +1449,9 @@ function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, pa
   const barFill = mp.mask.querySelector<HTMLElement>(".st-pm-bar-fill");
   /* P1B：切换安静窗（1s）内跳过强度条样式写入——每 tick 触发 width/bg 400ms 过渡是切换期过渡泛滥源之一 */
   /* REQ-20261207-wait-fade 终版：耗尽式年龄条（统一 30min 窗口 + 紧急度三色 + CSS 档位刻度 ::after）。Math.max(4) 残宽移除（PM v2.2 归零语义），cap 后空条+轨道静默端态，永不卡死满宽 */
+  /* REQ-20261209 小M：轨道条按状态语义显示——idle/fresh 无时长行动价值，隐藏（5 态显示：work/waityou/err/askyou/waitsub/reply） */
+  const barEl = mp.mask.querySelector<HTMLElement>(".st-pm-bar");
+  if (barEl) barEl.style.display = (st.key === "idle" || st.key === "fresh") ? "none" : "";
   if (barFill && Date.now() >= switchQuietUntil) {
     const barLvl = barLevelOf(st.durMin / BAR_WINDOW_MIN);
     /* REQ-20261209 小M：窄档（tier0/richv 竖窗）进度条移左缘竖条（demo sv v9.3j 同构）——fill 写 height；宽档保持横向 width */

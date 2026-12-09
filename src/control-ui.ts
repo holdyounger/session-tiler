@@ -1172,7 +1172,15 @@ const MASK_CSS = [
   ".st-pmask.st-tier0::before,.st-pmask.st-richv::before{display:none}",
   ".st-pmask.st-h .st-pm-bar .st-pm-bar-fill{width:auto;height:100%}",
   ".st-pmask.st-tier0{padding-left:8px}.st-pmask.st-richv{padding-left:8px}",
-  ".st-pm-bar-fill{height:100%;width:0%;border-radius:2px;background:var(--accent,#4f8cff);transition:width 400ms cubic-bezier(.22,.8,.3,1),background-color 400ms cubic-bezier(.22,.8,.3,1)}",
+  ".st-pm-bar-fill{height:100%;width:0%;border-radius:2px;background:var(--accent,#4f8cff);transition:width 400ms cubic-bezier(.22,.8,.3,1),height 400ms cubic-bezier(.22,.8,.3,1),background-color 400ms cubic-bezier(.22,.8,.3,1)}",
+  "/* 方案 B 状态形态分叉动画（小M 17:59 拍板）：flow 运行流动条纹 / breath 等待呼吸 / blink 出错闪烁 */",
+  ".st-pm-bar-fill.flow{background-image:repeating-linear-gradient(180deg,currentColor 0 6px,rgba(0,0,0,.35) 6px 12px);animation:stFlowStripes 900ms linear infinite}",
+  "@keyframes stFlowStripes{0%{background-position:0 0}100%{background-position:0 -24px}}",
+  ".st-pm-bar-fill.breath{animation:stBreathOp 2.2s ease-in-out infinite}",
+  "@keyframes stBreathOp{0%,100%{opacity:1}50%{opacity:.35}}",
+  ".st-pm-bar-fill.blink{animation:stErrBlink 1.1s ease-in-out infinite}",
+  "@keyframes stErrBlink{0%,100%{opacity:1}50%{opacity:.45}}",
+  "@media (prefers-reduced-motion: reduce){.st-pm-bar-fill.flow,.st-pm-bar-fill.breath,.st-pm-bar-fill.blink{animation:none}}",
   ".st-pm-bar-fill[data-level=\"low\"]{background:#4caf50}",
   ".st-pm-bar-fill[data-level=\"mid\"]{background:#ffb74d}",
   ".st-pm-bar-fill[data-level=\"high\"]{background:#ef5350}",
@@ -1456,15 +1464,24 @@ function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, pa
     const barLvl = barLevelOf(st.durMin / BAR_WINDOW_MIN);
     /* REQ-20261209 小M：窄档（tier0/richv 竖窗）进度条移左缘竖条（demo sv v9.3j 同构）——fill 写 height；宽档保持横向 width */
     const verticalBar = !mp.mask.classList.contains("st-h") && (mp.mask.classList.contains("st-tier0") || mp.mask.classList.contains("st-richv"));
-    /* REQ-20261209 小M：状态差异化方向——运行预算组（work/waitsub）耗尽收缩；紧迫度组（waityou/askyou/err/reply）增长（等越久越满越红，满=挂起 30min） */
-    const urgencyRise = st.key === "waityou" || st.key === "askyou" || st.key === "err" || st.key === "reply";
-    const fillPct = urgencyRise
-      ? Math.min(100, Math.round((st.durMin / BAR_WINDOW_MIN) * 1000) / 10)
-      : barFillPct(st.durMin);
+    /* REQ-20261209 小M 17:59 拍板方案 B（demo redesign-v9-bar-states 四案对照选定）：状态形态分叉——
+       work/waitsub 流动条纹（运行中动态感，残宽≥12% 保流动可见）；waityou/askyou 呼吸透明度（召唤动作）；
+       err 满条闪烁（强提示）；reply 蓝增长；idle/fresh 已由上方 barEl 分支隐藏。恒状态色（内联覆盖 data-level 映射） */
+    const barRatio = Math.min(1, st.durMin / BAR_WINDOW_MIN);
+    let fillPct = 0, fillColor = "#566070", fillCls = "";
+    switch (st.key) {
+      case "work": fillPct = Math.max(12, (1 - barRatio) * 100); fillColor = "#4caf50"; fillCls = "flow"; break;
+      case "waitsub": fillPct = Math.max(12, (1 - barRatio) * 100); fillColor = "#26a69a"; fillCls = "flow"; break;
+      case "waityou": fillPct = barRatio * 100; fillColor = "#ffb74d"; fillCls = "breath"; break;
+      case "askyou": fillPct = barRatio * 100; fillColor = "#ab47bc"; fillCls = "breath"; break;
+      case "err": fillPct = 100; fillColor = "#ef5350"; fillCls = "blink"; break;
+      case "reply": fillPct = barRatio * 100; fillColor = "#4f8cff"; break;
+    }
     if (verticalBar) barFill.style.height = fillPct + "%";
     else barFill.style.width = fillPct + "%";
+    barFill.style.background = fillColor;
+    barFill.className = "st-pm-bar-fill" + (fillCls ? " " + fillCls : "");
     barFill.dataset.level = barLvl;
-    barFill.style.opacity = !urgencyRise && st.durMin >= BAR_WINDOW_MIN ? "0.75" : "";
   }
   const action = mp.mask.querySelector<HTMLElement>(".st-pm-naction");
   if (action) action.textContent = st.actionHint;

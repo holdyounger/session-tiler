@@ -1155,14 +1155,14 @@ const MASK_CSS = [
   ".st-pmask[data-state=\"err\"] .st-pm-ntitle{color:#ef9a9a}",
   ".st-pm-nbody{flex:0 1 auto;min-height:0;font-size:11px;line-height:1.55;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 72%,transparent);white-space:normal;word-break:break-word;overflow:hidden}",
   ".st-pmask[data-state=\"reply\"] .st-pm-nbody,.st-pmask[data-state=\"waityou\"] .st-pm-nbody{color:var(--chat-text,var(--text,#e4e6ea))}",
-  ".st-pmask.st-tier0 .st-pm-nbody{max-height:1.6em}",
+  ".st-pmask.st-tier0 .st-pm-nbody{flex:1 1 auto;min-height:0;overflow:hidden}",
   ".st-pmask.st-tier1 .st-pm-nbody{max-height:3.2em}",
   ".st-pmask.st-tier2 .st-pm-nbody{max-height:5.2em}",
   /* P1 时长元数据行 + 动作提示 */
   ".st-pm-nmeta{flex:none;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 48%,transparent);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
   ".st-pm-naction{flex:none;font-size:10px;color:var(--accent,#4f8cff)}",
   ".st-pmask.st-tier0 .st-pm-naction{display:none}",
-  ".st-pm-bar{position:relative;height:4px;width:100%;border-radius:2px;background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 10%,transparent);overflow:hidden}",
+  ".st-pm-bar{position:relative;flex:none;height:4px;width:100%;border-radius:2px;background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 10%,transparent);overflow:hidden}",
   /* 档位刻度覆盖层：每 16.667%（=5min/30min 窗口）一条 hairline，全程可见不受填充宽度影响（小M 12-08：保留档位方便观察进度） */
   ".st-pm-bar::after{content:\"\";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0,transparent calc(16.6667% - 1px),rgba(0,0,0,.38) calc(16.6667% - 1px),rgba(0,0,0,.38) 16.6667%)}",
   ".st-pm-bar-fill{height:100%;width:0%;border-radius:2px;background:var(--accent,#4f8cff);transition:width 400ms cubic-bezier(.22,.8,.3,1),background-color 400ms cubic-bezier(.22,.8,.3,1)}",
@@ -1198,8 +1198,8 @@ const MASK_CSS = [
   ".st-pmask.st-richv .st-pm-hotkey{display:none}",
   ".st-pmask.st-richv .st-pm-ntitle{margin-top:10px;font-size:13.5px;font-weight:650;line-height:1.3;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}",
   /* nbody 的 max-height:none 承接自 v2.1 旧段（demo delta 层未含因基线已带）：豁免 tier0 1.6em 截断，正文以 clamp3/xl clamp5 为准 */
-  ".st-pmask.st-richv .st-pm-nbody{margin-top:7px;font-size:11.5px;line-height:1.6;flex:0 0 auto;max-height:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}",
-  ".st-pmask.st-richv.st-richv-xl .st-pm-nbody{-webkit-line-clamp:5}",
+  ".st-pmask.st-richv .st-pm-nbody{margin-top:7px;font-size:11.5px;line-height:1.6;flex:1 1 auto;min-height:0;overflow:hidden}",
+  ".st-pmask.st-richv.st-richv-xl .st-pm-nbody{}/* clamp5 随 block 级 st-step 失效一并移除（flex 预算制接管）*/",
   ".st-pmask.st-richv .st-pm-nmeta{margin-top:auto;padding-top:12px;font-size:9.5px}",
   ".st-pmask.st-richv .st-pm-bar{margin-top:8px}",
   ".st-pmask.st-richv .st-pm-naction{display:none}",
@@ -1419,7 +1419,7 @@ function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, pa
     const row = s as ControlUiSession & { group?: string; groups?: { groupId: string }[]; worktree?: { repoRoot?: string }; workspaceDir?: string };
     const repo = row?.worktree?.repoRoot ? row.worktree.repoRoot.split("/").filter(Boolean).pop() : row?.workspaceDir ? row.workspaceDir.split("/").filter(Boolean).pop() : "";
     const group = (row as { group?: string })?.group || (row?.groups?.length ? row.groups[row.groups.length - 1].groupId : "");
-    const gr = st.tier === 0 ? (repo || "") : [group, repo].filter(Boolean).join(" · ");
+    const gr = st.tier === 0 ? (repo || group || "") : [group, repo].filter(Boolean).join(" · ");
     nmeta.textContent = st.durCapLabel + " " + fmtDur(st.durMin) + (gr ? " · " + gr : "") + (st.unread ? " · 有未读消息" : "");
   }
   const barFill = mp.mask.querySelector<HTMLElement>(".st-pm-bar-fill");

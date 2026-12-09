@@ -1456,10 +1456,15 @@ function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, pa
     const barLvl = barLevelOf(st.durMin / BAR_WINDOW_MIN);
     /* REQ-20261209 小M：窄档（tier0/richv 竖窗）进度条移左缘竖条（demo sv v9.3j 同构）——fill 写 height；宽档保持横向 width */
     const verticalBar = !mp.mask.classList.contains("st-h") && (mp.mask.classList.contains("st-tier0") || mp.mask.classList.contains("st-richv"));
-    if (verticalBar) barFill.style.height = barFillPct(st.durMin) + "%";
-    else barFill.style.width = barFillPct(st.durMin) + "%";
+    /* REQ-20261209 小M：状态差异化方向——运行预算组（work/waitsub）耗尽收缩；紧迫度组（waityou/askyou/err/reply）增长（等越久越满越红，满=挂起 30min） */
+    const urgencyRise = st.key === "waityou" || st.key === "askyou" || st.key === "err" || st.key === "reply";
+    const fillPct = urgencyRise
+      ? Math.min(100, Math.round((st.durMin / BAR_WINDOW_MIN) * 1000) / 10)
+      : barFillPct(st.durMin);
+    if (verticalBar) barFill.style.height = fillPct + "%";
+    else barFill.style.width = fillPct + "%";
     barFill.dataset.level = barLvl;
-    barFill.style.opacity = st.durMin >= BAR_WINDOW_MIN ? "0.75" : "";
+    barFill.style.opacity = !urgencyRise && st.durMin >= BAR_WINDOW_MIN ? "0.75" : "";
   }
   const action = mp.mask.querySelector<HTMLElement>(".st-pm-naction");
   if (action) action.textContent = st.actionHint;

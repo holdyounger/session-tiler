@@ -1162,7 +1162,7 @@ const MASK_CSS = [
   ".st-pm-nmeta{flex:none;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 48%,transparent);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
   ".st-pm-naction{flex:none;font-size:10px;color:var(--accent,#4f8cff)}",
   ".st-pmask.st-tier0 .st-pm-naction{display:none}",
-  ".st-pm-bar{position:relative;flex:none;height:4px;width:100%;border-radius:2px;background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 10%,transparent);overflow:hidden}",
+  ".st-pm-bar{position:relative;flex:none;height:4px;width:100%;border-radius:2px;background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 18%,transparent);overflow:hidden}",
   /* 档位刻度覆盖层：每 16.667%（=5min/30min 窗口）一条 hairline，全程可见不受填充宽度影响（小M 12-08：保留档位方便观察进度） */
   ".st-pm-bar::after{content:\"\";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0,transparent calc(16.6667% - 1px),rgba(0,0,0,.38) calc(16.6667% - 1px),rgba(0,0,0,.38) 16.6667%)}",
   "/* REQ-20261209 窄档进度竖条：左缘 3px，fill 顶部向下收缩，纵向五线刻度；状态边条（::before）让位隐藏 */",
@@ -1456,7 +1456,7 @@ function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, pa
     if (verticalBar) barFill.style.height = barFillPct(st.durMin) + "%";
     else barFill.style.width = barFillPct(st.durMin) + "%";
     barFill.dataset.level = barLvl;
-    barFill.style.opacity = st.durMin >= BAR_WINDOW_MIN ? "0.35" : "";
+    barFill.style.opacity = st.durMin >= BAR_WINDOW_MIN ? "0.75" : "";
   }
   const action = mp.mask.querySelector<HTMLElement>(".st-pm-naction");
   if (action) action.textContent = st.actionHint;

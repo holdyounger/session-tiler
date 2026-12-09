@@ -1170,6 +1170,7 @@ const MASK_CSS = [
   ".st-pmask.st-tier0 .st-pm-bar .st-pm-bar-fill,.st-pmask.st-richv .st-pm-bar .st-pm-bar-fill{width:100%;height:auto}",
   ".st-pmask.st-tier0 .st-pm-bar::after,.st-pmask.st-richv .st-pm-bar::after{background:repeating-linear-gradient(180deg,transparent 0,transparent calc(16.6667% - 1px),rgba(0,0,0,.38) calc(16.6667% - 1px),rgba(0,0,0,.38) 16.6667%)}",
   ".st-pmask.st-tier0::before,.st-pmask.st-richv::before{display:none}",
+  ".st-pmask.st-h .st-pm-bar .st-pm-bar-fill{width:auto;height:100%}",
   ".st-pmask.st-tier0{padding-left:8px}.st-pmask.st-richv{padding-left:8px}",
   ".st-pm-bar-fill{height:100%;width:0%;border-radius:2px;background:var(--accent,#4f8cff);transition:width 400ms cubic-bezier(.22,.8,.3,1),background-color 400ms cubic-bezier(.22,.8,.3,1)}",
   ".st-pm-bar-fill[data-level=\"low\"]{background:#4caf50}",
@@ -1204,7 +1205,10 @@ const MASK_CSS = [
   ".st-pmask.st-richv .st-pm-hotkey{display:none}",
   ".st-pmask.st-richv .st-pm-ntitle{margin-top:10px;font-size:13.5px;font-weight:650;line-height:1.3;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}",
   /* nbody 的 max-height:none 承接自 v2.1 旧段（demo delta 层未含因基线已带）：豁免 tier0 1.6em 截断，正文以 clamp3/xl clamp5 为准 */
-  ".st-pmask.st-richv .st-pm-nbody{margin-top:7px;font-size:11.5px;line-height:1.6;flex:0 1 auto;min-height:0;overflow:hidden}",
+  ".st-pmask.st-richv .st-pm-nbody{margin-top:6px;font-size:10.5px;line-height:1.5;flex:0 1 auto;min-height:0;overflow:hidden}",
+  ".st-pmask.st-tier0 .st-pm-nbody{font-size:10.5px;line-height:1.5}",
+  ".st-pmask.st-tier0 .st-step .sd,.st-pmask.st-richv .st-step .sd{display:none}",
+  ".st-pmask.st-tier0 .st-step,.st-pmask.st-richv .st-step{margin-bottom:4px}",
   ".st-pmask.st-richv.st-richv-xl .st-pm-nbody{}/* clamp5 随 block 级 st-step 失效一并移除（flex 预算制接管）*/",
   ".st-pmask.st-richv .st-pm-nmeta{margin-top:auto;padding-top:12px;font-size:9.5px}",
   ".st-pmask.st-richv .st-pm-bar{margin-top:8px}",
@@ -1436,7 +1440,7 @@ function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, pa
   if (barFill && Date.now() >= switchQuietUntil) {
     const barLvl = barLevelOf(st.durMin / BAR_WINDOW_MIN);
     /* REQ-20261209 小M：窄档（tier0/richv 竖窗）进度条移左缘竖条（demo sv v9.3j 同构）——fill 写 height；宽档保持横向 width */
-    const verticalBar = mp.mask.classList.contains("st-tier0") || mp.mask.classList.contains("st-richv");
+    const verticalBar = !mp.mask.classList.contains("st-h") && (mp.mask.classList.contains("st-tier0") || mp.mask.classList.contains("st-richv"));
     if (verticalBar) barFill.style.height = barFillPct(st.durMin) + "%";
     else barFill.style.width = barFillPct(st.durMin) + "%";
     barFill.dataset.level = barLvl;

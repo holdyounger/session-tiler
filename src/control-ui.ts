@@ -1419,9 +1419,12 @@ function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, pa
     /* V7 分组/仓库（降级：tier0 只显 repo，tier1/2 全显 group·repo）——SessionRow 现成字段（D3 结案） */
     /* D3 注：groups/worktree/repository 字段在新版 gateway schema 存在，本仓 pin 的 plugin-sdk 类型未含——
        结构化安全读 + 缺席优雅降级（不阻塞旧版 gateway） */
-    const row = s as ControlUiSession & { groups?: { groupId: string }[]; worktree?: { repoRoot?: string }; workspaceDir?: string };
+    /* REQ-20261209 真机实测修正：Gateway sessions API 实际返回 group:字符串（如「云规则」），
+       无 worktree/workspaceDir/repoRoot/groups[] 字段（sessions_list 实测，D3 勘查的 sdk schema 口径与 API 实际响应不符）。
+       group 读法：字符串优先 + groups[] 数组兼容；repo 数据源暂缺（upstream 提供后接），显示降级为仅分组 */
+    const row = s as ControlUiSession & { group?: string; groups?: { groupId: string }[]; worktree?: { repoRoot?: string }; workspaceDir?: string };
     const repo = row?.worktree?.repoRoot ? row.worktree.repoRoot.split("/").filter(Boolean).pop() : row?.workspaceDir ? row.workspaceDir.split("/").filter(Boolean).pop() : "";
-    const group = row?.groups?.length ? row.groups[row.groups.length - 1].groupId : "";
+    const group = (row as { group?: string })?.group || (row?.groups?.length ? row.groups[row.groups.length - 1].groupId : "");
     const gr = st.tier === 0 ? (repo || "") : [group, repo].filter(Boolean).join(" · ");
     nmeta.textContent = st.durCapLabel + " " + fmtDur(st.durMin) + (gr ? " · " + gr : "") + (st.unread ? " · 有未读消息" : "");
   }

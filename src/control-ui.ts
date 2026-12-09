@@ -1155,7 +1155,7 @@ const MASK_CSS = [
   ".st-pmask[data-state=\"err\"] .st-pm-ntitle{color:#ef9a9a}",
   ".st-pm-nbody{flex:0 1 auto;min-height:0;font-size:11px;line-height:1.55;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 72%,transparent);white-space:normal;word-break:break-word;overflow:hidden}",
   ".st-pmask[data-state=\"reply\"] .st-pm-nbody,.st-pmask[data-state=\"waityou\"] .st-pm-nbody{color:var(--chat-text,var(--text,#e4e6ea))}",
-  ".st-pmask.st-tier0 .st-pm-nbody{flex:1 1 auto;min-height:0;overflow:hidden}",
+  ".st-pmask.st-tier0 .st-pm-nbody{flex:0 1 auto;min-height:0;overflow:hidden}",
   ".st-pmask.st-tier1 .st-pm-nbody{max-height:3.2em}",
   ".st-pmask.st-tier2 .st-pm-nbody{max-height:5.2em}",
   /* P1 时长元数据行 + 动作提示 */
@@ -1204,7 +1204,7 @@ const MASK_CSS = [
   ".st-pmask.st-richv .st-pm-hotkey{display:none}",
   ".st-pmask.st-richv .st-pm-ntitle{margin-top:10px;font-size:13.5px;font-weight:650;line-height:1.3;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}",
   /* nbody 的 max-height:none 承接自 v2.1 旧段（demo delta 层未含因基线已带）：豁免 tier0 1.6em 截断，正文以 clamp3/xl clamp5 为准 */
-  ".st-pmask.st-richv .st-pm-nbody{margin-top:7px;font-size:11.5px;line-height:1.6;flex:1 1 auto;min-height:0;overflow:hidden}",
+  ".st-pmask.st-richv .st-pm-nbody{margin-top:7px;font-size:11.5px;line-height:1.6;flex:0 1 auto;min-height:0;overflow:hidden}",
   ".st-pmask.st-richv.st-richv-xl .st-pm-nbody{}/* clamp5 随 block 级 st-step 失效一并移除（flex 预算制接管）*/",
   ".st-pmask.st-richv .st-pm-nmeta{margin-top:auto;padding-top:12px;font-size:9.5px}",
   ".st-pmask.st-richv .st-pm-bar{margin-top:8px}",
@@ -1215,7 +1215,9 @@ const MASK_CSS = [
   ".st-pmask.st-h .st-pm-ntitle{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
   ".st-pmask.st-h .st-pm-nmeta{flex:0 0 auto}",
   ".st-pmask.st-h .st-pm-naction{flex:0 0 auto}",
-  ".st-pmask.st-h .st-pm-nbody,.st-pmask.st-h .st-pm-bar,.st-pmask.st-h .st-pm-user,.st-pmask.st-h .st-pm-sep{display:none!important}",
+  ".st-pmask.st-h .st-pm-nbody,.st-pmask.st-h .st-pm-user,.st-pmask.st-h .st-pm-sep{display:none!important}",
+  "/* REQ-20261209 st-h 横条档恢复细底条（demo sh 同构） */
+  ".st-pmask.st-h .st-pm-bar{position:absolute;left:0;right:0;bottom:0;height:3px;flex:none}",
 ].join("\n");
 
 type MaskedPane = { el: HTMLElement; mask: HTMLDivElement; sig: string; icoEl: HTMLElement; lastIconSig: string };

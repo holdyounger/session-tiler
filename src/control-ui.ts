@@ -1425,14 +1425,26 @@ function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, pa
     /* V7 分组/仓库（降级：tier0 只显 repo，tier1/2 全显 group·repo）——SessionRow 现成字段（D3 结案） */
     /* D3 注：groups/worktree/repository 字段在新版 gateway schema 存在，本仓 pin 的 plugin-sdk 类型未含——
        结构化安全读 + 缺席优雅降级（不阻塞旧版 gateway） */
-    /* REQ-20261209 真机实测修正：Gateway sessions API 实际返回 group:字符串（如「云规则」），
-       无 worktree/workspaceDir/repoRoot/groups[] 字段（sessions_list 实测，D3 勘查的 sdk schema 口径与 API 实际响应不符）。
-       group 读法：字符串优先 + groups[] 数组兼容；repo 数据源暂缺（upstream 提供后接），显示降级为仅分组 */
-    const row = s as ControlUiSession & { group?: string; groups?: { groupId: string }[]; worktree?: { repoRoot?: string }; workspaceDir?: string };
-    const repo = row?.worktree?.repoRoot ? row.worktree.repoRoot.split("/").filter(Boolean).pop() : row?.workspaceDir ? row.workspaceDir.split("/").filter(Boolean).pop() : "";
-    const group = (row as { group?: string })?.group || (row?.groups?.length ? row.groups[row.groups.length - 1].groupId : "");
-    const gr = st.tier === 0 ? (repo || group || "") : [group, repo].filter(Boolean).join(" · ");
-    nmeta.textContent = st.durCapLabel + " " + fmtDur(st.durMin) + (gr ? " · " + gr : "") + (st.unread ? " · 有未读消息" : "");
+    /* REQ-20261209 16:31 二次勘查更正：SessionRow schema（sessions-row-BBbrJChe.d.ts）全字段在位——
+       worktree{branch,repoRoot} / repository{branch} / groups[] / projectId / workspaceDir 均为可选字段；
+       sessions_list 工具此前返回 compact 投影（rowMode 字段裁剪）误导「API 无字段」结论。
+       nmeta 升级标签式属性行（demo 形态）：分组/仓库/分支/项目——字段缺席段优雅跳过 */
+    const row = s as ControlUiSession & {
+      group?: string; groups?: { groupId: string }[];
+      worktree?: { branch?: string; repoRoot?: string };
+      repository?: { branch?: string; url?: string };
+      projectId?: string; workspaceDir?: string;
+    };
+    const repoName = row?.worktree?.repoRoot ? row.worktree.repoRoot.split("/").filter(Boolean).pop() : row?.workspaceDir ? row.workspaceDir.split("/").filter(Boolean).pop() : "";
+    const branch = row?.worktree?.branch || row?.repository?.branch || "";
+    const group = (row as { group?: string })?.group || (row?.groups?.length ? row.groups[row.groups.length - 1].groupId : (row as { swarmGroupId?: string })?.swarmGroupId || "");
+    const proj = row?.projectId || "";
+    const parts: string[] = [];
+    if (group) parts.push("分组 " + group);
+    if (repoName) parts.push("仓库 " + repoName);
+    if (branch) parts.push("分支 " + branch);
+    if (proj) parts.push("项目 " + proj);
+    nmeta.textContent = st.durCapLabel + " " + fmtDur(st.durMin) + (parts.length ? " · " + parts.join(" · ") : "") + (st.unread ? " · 有未读消息" : "");
   }
   const barFill = mp.mask.querySelector<HTMLElement>(".st-pm-bar-fill");
   /* P1B：切换安静窗（1s）内跳过强度条样式写入——每 tick 触发 width/bg 400ms 过渡是切换期过渡泛滥源之一 */

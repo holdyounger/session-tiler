@@ -1134,7 +1134,7 @@ const MASK_CSS = [
   "@keyframes stAskPing{0%{transform:scale(.5);opacity:.95}70%{opacity:.35}100%{transform:scale(3.5);opacity:0}}",
   "@media (prefers-reduced-motion: reduce){#st-mask-layer:not([data-st-anim=\"ping\"]) .st-pmask[data-state=\"askyou\"] .st-pm-dot{animation:none}#st-mask-layer[data-st-anim=\"ping\"] .st-pmask[data-state=\"askyou\"] .st-pm-ring{animation:none}}",
   /* hover 退霜：整板透明度降低露出窗格原内容 */
-  ".st-pmask.st-hover{opacity:.28;transition-delay:0ms}",
+  ".st-pmask.st-hover{/* hover 退霜暂时移除（小M 12-09 15:05）；恢复=还原本行 opacity:.28 */}",
   ".st-pmask{transition:opacity 220ms cubic-bezier(.22,.8,.3,1)}",
   ".st-pm-hotkey{margin-inline-start:auto;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 55%,transparent);background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 8%,transparent);padding:1px 5px;border-radius:4px;white-space:nowrap}",
   "@media (prefers-reduced-motion: reduce){.st-pmask{transition:none!important}}",
@@ -1165,6 +1165,12 @@ const MASK_CSS = [
   ".st-pm-bar{position:relative;flex:none;height:4px;width:100%;border-radius:2px;background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 10%,transparent);overflow:hidden}",
   /* 档位刻度覆盖层：每 16.667%（=5min/30min 窗口）一条 hairline，全程可见不受填充宽度影响（小M 12-08：保留档位方便观察进度） */
   ".st-pm-bar::after{content:\"\";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0,transparent calc(16.6667% - 1px),rgba(0,0,0,.38) calc(16.6667% - 1px),rgba(0,0,0,.38) 16.6667%)}",
+  "/* REQ-20261209 窄档进度竖条：左缘 3px，fill 顶部向下收缩，纵向五线刻度；状态边条（::before）让位隐藏 */",
+  ".st-pmask.st-tier0 .st-pm-bar,.st-pmask.st-richv .st-pm-bar{position:absolute;left:0;top:0;bottom:0;width:3px;height:auto;border-radius:0 2px 2px 0}",
+  ".st-pmask.st-tier0 .st-pm-bar .st-pm-bar-fill,.st-pmask.st-richv .st-pm-bar .st-pm-bar-fill{width:100%;height:auto}",
+  ".st-pmask.st-tier0 .st-pm-bar::after,.st-pmask.st-richv .st-pm-bar::after{background:repeating-linear-gradient(180deg,transparent 0,transparent calc(16.6667% - 1px),rgba(0,0,0,.38) calc(16.6667% - 1px),rgba(0,0,0,.38) 16.6667%)}",
+  ".st-pmask.st-tier0::before,.st-pmask.st-richv::before{display:none}",
+  ".st-pmask.st-tier0{padding-left:8px}.st-pmask.st-richv{padding-left:8px}",
   ".st-pm-bar-fill{height:100%;width:0%;border-radius:2px;background:var(--accent,#4f8cff);transition:width 400ms cubic-bezier(.22,.8,.3,1),background-color 400ms cubic-bezier(.22,.8,.3,1)}",
   ".st-pm-bar-fill[data-level=\"low\"]{background:#4caf50}",
   ".st-pm-bar-fill[data-level=\"mid\"]{background:#ffb74d}",
@@ -1427,7 +1433,10 @@ function renderMask(mp: MaskedPane, s: ControlUiSession | null, st: MaskView, pa
   /* REQ-20261207-wait-fade 终版：耗尽式年龄条（统一 30min 窗口 + 紧急度三色 + CSS 档位刻度 ::after）。Math.max(4) 残宽移除（PM v2.2 归零语义），cap 后空条+轨道静默端态，永不卡死满宽 */
   if (barFill && Date.now() >= switchQuietUntil) {
     const barLvl = barLevelOf(st.durMin / BAR_WINDOW_MIN);
-    barFill.style.width = barFillPct(st.durMin) + "%";
+    /* REQ-20261209 小M：窄档（tier0/richv 竖窗）进度条移左缘竖条（demo sv v9.3j 同构）——fill 写 height；宽档保持横向 width */
+    const verticalBar = mp.mask.classList.contains("st-tier0") || mp.mask.classList.contains("st-richv");
+    if (verticalBar) barFill.style.height = barFillPct(st.durMin) + "%";
+    else barFill.style.width = barFillPct(st.durMin) + "%";
     barFill.dataset.level = barLvl;
     barFill.style.opacity = st.durMin >= BAR_WINDOW_MIN ? "0.35" : "";
   }

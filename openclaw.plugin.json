@@ -15,7 +15,18 @@
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
-    "properties": {}
+    "properties": {
+      "maskStyle": {
+        "type": "string",
+        "enum": [
+          "glass",
+          "oled",
+          "hud"
+        ],
+        "default": "glass",
+        "description": "蒙版风格：glass 毛玻璃（默认）/ oled 纯黑 / hud 终端 HUD。运行时可在平铺台页面切换（localStorage 持久）。"
+      }
+    }
   },
   "activation": {
     "onStartup": true

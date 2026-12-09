@@ -366,6 +366,44 @@ function mountTilerPage(
   desc.className = "st-desc";
   desc.textContent = "按优先级自动伸展：工作中 > 输入中 > 已钉选 > 最近活跃。点击卡片切主位，副屏按钮放入 dock。";
 
+  /* REQ-20261209 小M：蒙版风格切换器（A1 HUD/A2 OLED/A3 玻璃——四风格变奏 demo 拍板三保留） */
+  const styleRow = document.createElement("div");
+  styleRow.className = "st-style-row";
+  styleRow.style.cssText = "display:flex;gap:6px;align-items:center;margin:2px 0 8px";
+  const styleLabel = document.createElement("span");
+  styleLabel.textContent = "蒙版风格";
+  styleLabel.style.cssText = "font-size:11px;color:rgba(228,230,234,.5)";
+  styleRow.appendChild(styleLabel);
+  const applyStyle = (style: string) => {
+    const layer = document.getElementById("st-mask-layer");
+    if (style === "glass") layer?.removeAttribute("data-mask-style");
+    else layer?.setAttribute("data-mask-style", style);
+    try { localStorage.setItem("st-mask-style", style); } catch { /* 私有模式忽略 */ }
+  };
+  const restoreStyle = () => {
+    try {
+      const saved = localStorage.getItem("st-mask-style");
+      if (saved && saved !== "glass") applyStyle(saved);
+    } catch { /* 忽略 */ }
+  };
+  for (const [key, label] of [["glass", "玻璃"], ["oled", "OLED"], ["hud", "HUD"]] as const) {
+    const btn = document.createElement("button");
+    btn.textContent = label;
+    btn.dataset.styleKey = key;
+    btn.style.cssText = "padding:3px 12px;font-size:11px;border:1px solid rgba(228,230,234,.2);background:transparent;color:rgba(228,230,234,.7);border-radius:6px;cursor:pointer";
+    btn.addEventListener("click", () => {
+      applyStyle(key);
+      styleRow.querySelectorAll("button").forEach((b) => {
+        const active = b.dataset.styleKey === key;
+        b.style.background = active ? "rgba(96,165,250,.2)" : "transparent";
+        b.style.borderColor = active ? "#60a5fa" : "rgba(228,230,234,.2)";
+        b.style.color = active ? "#7cb3f7" : "rgba(228,230,234,.7)";
+      });
+    });
+    styleRow.appendChild(btn);
+  }
+  restoreStyle();
+
   const tools = document.createElement("div");
   tools.className = "st-tools";
 
@@ -407,7 +445,7 @@ function mountTilerPage(
     syncAnim();
   };
   tools.append(autoBtn, layoutBtn, animBtn);
-  head.append(h1, desc, tools);
+  head.append(h1, desc, styleRow, tools);
 
   const grid = document.createElement("div");
   grid.className = "st-mosaic";
@@ -1228,6 +1266,24 @@ const MASK_CSS = [
   ".st-pmask.st-h .st-pm-nmeta{flex:0 0 auto}",
   ".st-pmask.st-h .st-pm-naction{flex:0 0 auto}",
   ".st-pmask.st-h .st-pm-nbody,.st-pmask.st-h .st-pm-user,.st-pmask.st-h .st-pm-sep{display:none!important}",
+  /* ── REQ-20261209 蒙版风格切换（小M：A1/A2/A3 全保留，/ 命令+配置+平铺台切换器）──
+     data-mask-style 属性挂 #st-mask-layer；glass=默认（无覆盖=现状毛玻璃中性）。 */
+  "/* 风格 HUD：monospace+切角直角+neon 绿状态（饱和度收敛） */",
+  "#st-mask-layer[data-mask-style=\"hud\"] .st-pmask{background:#0d0d0d;border:1px solid #1f3d1f;border-radius:0;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}",
+  "#st-mask-layer[data-mask-style=\"hud\"] .st-pm-dot{border-radius:0;background:#00e67a}",
+  "#st-mask-layer[data-mask-style=\"hud\"] .st-pm-name{color:#c8ffc8;letter-spacing:.02em}",
+  "#st-mask-layer[data-mask-style=\"hud\"] .st-pm-ntitle{color:#00e67a}",
+  "#st-mask-layer[data-mask-style=\"hud\"] .st-pm-nbody{color:rgba(200,255,200,.62);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9.5px}",
+  "#st-mask-layer[data-mask-style=\"hud\"] .st-pm-nmeta{color:rgba(200,255,200,.45)}",
+  "#st-mask-layer[data-mask-style=\"hud\"] .st-pm-bar{background:rgba(0,230,122,.14)}",
+  "/* 风格 OLED：#000 真黑+高对比+无 glow（长挂监控友好） */",
+  "#st-mask-layer[data-mask-style=\"oled\"] .st-pmask{background:#000;border:1px solid rgba(255,255,255,.08)}",
+  "#st-mask-layer[data-mask-style=\"oled\"] .st-pm-dot{box-shadow:none}",
+  "#st-mask-layer[data-mask-style=\"oled\"] .st-ico-num{background:#111;border:1px solid rgba(255,255,255,.22);color:#e0e0e0;border-radius:50%}",
+  "#st-mask-layer[data-mask-style=\"oled\"] .st-pm-ntitle{color:#fff}",
+  "#st-mask-layer[data-mask-style=\"oled\"] .st-pm-nbody{color:rgba(224,224,224,.66)}",
+  "#st-mask-layer[data-mask-style=\"oled\"] .st-pm-nmeta{color:rgba(224,224,224,.55)}",
+  "#st-mask-layer[data-mask-style=\"oled\"] .st-pm-bar{background:rgba(255,255,255,.1)}",
   "/* REQ-20261209 st-h 横条档恢复细底条（demo sh 同构） */",
   ".st-pmask.st-h .st-pm-bar{position:absolute;left:0;right:0;bottom:0;height:3px;flex:none}",
 ].join("\n");

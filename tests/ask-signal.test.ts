@@ -54,6 +54,57 @@ describe("detectAskSignal · askyou DOM 检测", () => {
   });
 });
 
+/**
+ * 宿主 2026.12.4 真实形态（bundle 行级证据，2026-12-10 立灯）：
+ * - ask_user 未决卡标题为本地化 i18n 文案（zh-CN「正在向你提问」/ en "Asking you a question"），
+ *   原始工具名 ask_user 不上 DOM（chat-tool-card-row 组件零引用 ask_user 字面量）；
+ * - 未决提问的交互面板为 .chat-question-panel（openclaw-chat-question-card 内挂载，
+ *   仅在存在未决 request 时渲染；答完后面板卸载，transcript 由 .chat-question-summary 取代）；
+ * - exec 审批的聊天内联形态为 .chat-inline-approval（chat-pending-inputs 区），
+ *   .exec-approval-card 仅用于模态对话框（board reset / provider review / mcp server）。
+ */
+const toolRow202612 = (running: boolean, title: string) =>
+  `<div class="chat-inline-disclosure chat-tool-msg-summary chat-tool-row${running ? " chat-tool-row--running" : ""}"><div class="chat-tool-card"><span>${title}</span></div></div>`;
+
+const pendingAsk202612 = `
+  ${toolRow202612(true, "正在向你提问")}
+  <section class="chat-question-panel"><div class="chat-question-panel__options"><button class="chat-question-panel__option">A</button><button class="chat-question-panel__option">B</button></div></section>`;
+
+describe("detectAskSignal · 宿主 2026.12.4 真实 DOM 形态（askyou 失配红灯修复）", () => {
+  it("c1(红灯): 未决 ask_user 真实形态（本地化标题+question-panel，无 ask_user 原文）→ true", () => {
+    const el = paneWith(pendingAsk202612);
+    expect(detectAskSignal(el)).toBe(true);
+  });
+
+  it("c2(红灯): collapsed 未决面板（.chat-question-panel 基类仍在）→ true", () => {
+    const el = paneWith(
+      toolRow202612(true, "正在向你提问") +
+        `<section class="chat-question-panel chat-question-panel--collapsed"><button class="chat-question-panel__collapsed-button">2 个问题待答</button></section>`,
+    );
+    expect(detectAskSignal(el)).toBe(true);
+  });
+
+  it("c3(红灯): 聊天内联 exec 审批（.chat-inline-approval）→ true", () => {
+    const el = paneWith(
+      `<div class="chat-pending-inputs"><div class="chat-inline-approval"><div>exec: rm -rf dist/</div></div></div>`,
+    );
+    expect(detectAskSignal(el)).toBe(true);
+  });
+
+  it("c4(守卫): 已答完（question-summary 取代 panel）→ false", () => {
+    const el = paneWith(
+      toolRow202612(false, "已向你提问") +
+        `<div class="chat-question-summary"><div class="chat-question-summary__item">已选 A</div></div>`,
+    );
+    expect(detectAskSignal(el)).toBe(false);
+  });
+
+  it("c5(守卫): 普通工具 running 行（本地化标题，无提问面板）→ false", () => {
+    const el = paneWith(toolRow202612(true, "正在运行脚本"));
+    expect(detectAskSignal(el)).toBe(false);
+  });
+});
+
 /** 会话行构造（与 session-state.test.ts 同模式） */
 function session(over: Record<string, unknown> = {}): Parameters<typeof maskStateOf>[0] {
   return {

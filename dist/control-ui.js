@@ -7,7 +7,7 @@ import { detectAskSignal } from "./ask-signal.js";
 import { extractPrevPoints, extractSteps, prevViewOf } from "./prev-extract.js";
 import { ICON_CSS, MASK_HEAD_HTML, identOf, renderIcon, startListBadgeLayer } from "./session-icon.js";
 import { assignByTitles, matchRowsByTitle, sessionTitle } from "./pane-match.js";
-import { ageStepOf, fadeHexColor, barLevelOf, barFillPct, BAR_WINDOW_MIN } from "./wait-fade.js";
+import { ageStepOf, fadeHexColor, barLevelOf, BAR_WINDOW_MIN } from "./wait-fade.js";
 import "./control-ui.css";
 /* 引擎单源（2026-12-07）：纯引擎核心抽至 engine.ts——评分/零和分配/最小档/蒙版状态机一律走同源实现，
    本文件只保留 DOM 解析与上下文组装薄包装；Docs demo 经 build:demo 消费同一引擎（window.STEngine）。 */
@@ -300,6 +300,50 @@ function mountTilerPage(container, context) {
     const desc = document.createElement("p");
     desc.className = "st-desc";
     desc.textContent = "按优先级自动伸展：工作中 > 输入中 > 已钉选 > 最近活跃。点击卡片切主位，副屏按钮放入 dock。";
+    /* REQ-20261209 小M：蒙版风格切换器（A1 HUD/A2 OLED/A3 玻璃——四风格变奏 demo 拍板三保留） */
+    const styleRow = document.createElement("div");
+    styleRow.className = "st-style-row";
+    styleRow.style.cssText = "display:flex;gap:6px;align-items:center;margin:2px 0 8px";
+    const styleLabel = document.createElement("span");
+    styleLabel.textContent = "蒙版风格";
+    styleLabel.style.cssText = "font-size:11px;color:rgba(228,230,234,.5)";
+    styleRow.appendChild(styleLabel);
+    const applyStyle = (style) => {
+        const layer = document.getElementById("st-mask-layer");
+        if (style === "glass")
+            layer?.removeAttribute("data-mask-style");
+        else
+            layer?.setAttribute("data-mask-style", style);
+        try {
+            localStorage.setItem("st-mask-style", style);
+        }
+        catch { /* 私有模式忽略 */ }
+    };
+    const restoreStyle = () => {
+        try {
+            const saved = localStorage.getItem("st-mask-style");
+            if (saved && saved !== "glass")
+                applyStyle(saved);
+        }
+        catch { /* 忽略 */ }
+    };
+    for (const [key, label] of [["glass", "玻璃"], ["oled", "OLED"], ["hud", "HUD"]]) {
+        const btn = document.createElement("button");
+        btn.textContent = label;
+        btn.dataset.styleKey = key;
+        btn.style.cssText = "padding:3px 12px;font-size:11px;border:1px solid rgba(228,230,234,.2);background:transparent;color:rgba(228,230,234,.7);border-radius:6px;cursor:pointer";
+        btn.addEventListener("click", () => {
+            applyStyle(key);
+            styleRow.querySelectorAll("button").forEach((b) => {
+                const active = b.dataset.styleKey === key;
+                b.style.background = active ? "rgba(96,165,250,.2)" : "transparent";
+                b.style.borderColor = active ? "#60a5fa" : "rgba(228,230,234,.2)";
+                b.style.color = active ? "#7cb3f7" : "rgba(228,230,234,.7)";
+            });
+        });
+        styleRow.appendChild(btn);
+    }
+    restoreStyle();
     const tools = document.createElement("div");
     tools.className = "st-tools";
     const autoBtn = document.createElement("button");
@@ -339,7 +383,7 @@ function mountTilerPage(container, context) {
         syncAnim();
     };
     tools.append(autoBtn, layoutBtn, animBtn);
-    head.append(h1, desc, tools);
+    head.append(h1, desc, styleRow, tools);
     const grid = document.createElement("div");
     grid.className = "st-mosaic";
     const empty = document.createElement("p");
@@ -960,7 +1004,7 @@ const LAYOUT_ANIM_CSS = [
     ".st-pm-nbody .st-point .px{font-size:12.5px}",
     ".st-pm-nbody .tone-amber{--pt-c:#ffb74d}.st-pm-nbody .tone-green{--pt-c:#4caf50}.st-pm-nbody .tone-blue{--pt-c:#4f8cff}.st-pm-nbody .tone-red{--pt-c:#ef5350}.st-pm-nbody .tone-purple{--pt-c:#ab47bc}.st-pm-nbody .tone-teal{--pt-c:#26a69a}.st-pm-nbody .tone-gray{--pt-c:#8a93a3}",
     ".st-pm-nbody .st-points-collapsed{font-size:11px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 55%,transparent)}",
-    ".st-pm-ntitle{border-left:3px solid var(--st-side,transparent);padding-left:9px;border-radius:3px;background:color-mix(in srgb,var(--st-side,transparent) 7%,transparent)}",
+    ".st-pm-ntitle{border-left:3px solid var(--st-side,transparent);padding-left:9px;border-radius:3px}",
 ].join("\n");
 /** 布局变化呼吸反馈：变化的窗格 outline 微亮→消退（变化微呼吸，柔和档位伴生效果） */
 function markJustMoved(el) {
@@ -972,36 +1016,35 @@ function markJustMoved(el) {
 const MASK_CSS = [
     "#st-mask-layer{position:fixed;inset:0;pointer-events:none;z-index:30}",
     /* 方案 B「状态热力板」：实心热力底色随状态切换（无毛玻璃），中央大号状态+份额，底部单行消息 */
-    ".st-pmask{position:fixed;overflow:hidden;border-radius:var(--radius-md,10px);pointer-events:none;display:flex;flex-direction:column;gap:6px;padding:10px 12px 9px;background:linear-gradient(180deg,var(--st-mask-bg,#232830),var(--st-mask-bg2,#1e232b));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--border) 80%,transparent)}",
+    /* 真毛玻璃（REQ-20261209 小M 拍板「需求就是真毛玻璃」；demo 基准 redesign-v9-extremes v9.3m）：
+       per-state 底色体系保留，透明度经 color-mix 注入（深色 55%/48% = Mica 深色区间）+ backdrop blur+saturate(1.8)；
+       浅色主题玻璃 tint 双态（V8.2 遗留补课，72%/66% 浅色区间）；prefers-reduced-transparency 降级回实底无 blur */
+    ".st-pmask{position:fixed;overflow:hidden;border-radius:var(--radius-md,10px);pointer-events:none;display:flex;flex-direction:column;gap:6px;padding:10px 12px 9px;background:linear-gradient(180deg,color-mix(in srgb,var(--st-mask-bg,#232830) 55%,transparent),color-mix(in srgb,var(--st-mask-bg2,#1e232b) 48%,transparent));backdrop-filter:blur(16px) saturate(1.8);-webkit-backdrop-filter:blur(16px) saturate(1.8);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--border) 80%,transparent)}",
+    "[data-theme-mode=\"light\"] .st-pmask{background:linear-gradient(180deg,color-mix(in srgb,var(--st-mask-bg,#e9ebef) 72%,transparent),color-mix(in srgb,var(--st-mask-bg2,#e2e5ea) 66%,transparent))}",
+    "@media (prefers-reduced-transparency: reduce){.st-pmask{background:linear-gradient(180deg,var(--st-mask-bg,#232830),var(--st-mask-bg2,#1e232b));backdrop-filter:none;-webkit-backdrop-filter:none}}",
     /* 五态底色（深色） */
-    ".st-pmask{--st-mask-bg:#232830;--st-mask-bg2:#1e232b}",
-    ".st-pmask[data-state=\"work\"]{--st-mask-bg:#1e3024;--st-mask-bg2:#182a1e}",
-    ".st-pmask[data-state=\"reply\"]{--st-mask-bg:#332a14;--st-mask-bg2:#2c2410}",
-    ".st-pmask[data-state=\"waityou\"]{--st-mask-bg:#2f2713;--st-mask-bg2:#292210}",
-    ".st-pmask[data-state=\"err\"]{--st-mask-bg:#361d1d;--st-mask-bg2:#2e1818}",
-    ".st-pmask[data-state=\"waitsub\"]{--st-mask-bg:#122b2e;--st-mask-bg2:#0e2326}",
+    ".st-pmask{--st-mask-bg:#16181d;--st-mask-bg2:#121418}",
     /* 五态底色（浅色主题：宿主 data-theme-mode=light） */
-    "[data-theme-mode=\"light\"] .st-pmask{--st-mask-bg:#e9ebef;--st-mask-bg2:#e2e5ea}[data-theme-mode=\"light\"] .st-pmask[data-state=\"work\"]{--st-mask-bg:#dfefe2;--st-mask-bg2:#d5e9d9}[data-theme-mode=\"light\"] .st-pmask[data-state=\"reply\"]{--st-mask-bg:#f8ead0;--st-mask-bg2:#f4e2c0}[data-theme-mode=\"light\"] .st-pmask[data-state=\"waityou\"]{--st-mask-bg:#f7e9cf;--st-mask-bg2:#f3e1bd}[data-theme-mode=\"light\"] .st-pmask[data-state=\"err\"]{--st-mask-bg:#f8e4e4;--st-mask-bg2:#f4d9d9}",
-    "[data-theme-mode=\"light\"] .st-pmask[data-state=\"waitsub\"]{--st-mask-bg:#d8ebe7;--st-mask-bg2:#cde5e0}",
+    "[data-theme-mode=\"light\"] .st-pmask{--st-mask-bg:#e9ebef;--st-mask-bg2:#e2e5ea}",
     /* P1 通知卡：状态色左边条（::before 相对 pmask 定位） */
-    ".st-pmask::before{content:\"\";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--st-side,#5c636e)}",
+    ".st-pmask::before{content:\"\";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--st-side,#5c636e)}",
     ".st-pmask[data-state=\"work\"]{--st-side:#4caf50}",
     ".st-pmask[data-state=\"reply\"]{--st-side:#4f8cff}",
     ".st-pmask[data-state=\"waityou\"]{--st-side:#ffb74d}",
     ".st-pmask[data-state=\"err\"]{--st-side:#ef5350}",
     ".st-pmask[data-state=\"waitsub\"]{--st-side:#26a69a}",
     /* askyou（REQ-20261208）：紫 #ab47bc「需要你决策」+ 底色呼吸（spec §3） */
-    ".st-pmask[data-state=\"askyou\"]{--st-mask-bg:#2c2033;--st-mask-bg2:#241a2b}",
     "[data-theme-mode=\"light\"] .st-pmask[data-state=\"askyou\"]{--st-mask-bg:#f2e8f8;--st-mask-bg2:#ecdff3}",
     ".st-pmask[data-state=\"askyou\"]{--st-side:#ab47bc}",
-    ".st-pmask[data-state=\"askyou\"] .st-pm-dot{background:#ab47bc;box-shadow:0 0 6px #ab47bc}",
+    ".st-pmask[data-state=\"askyou\"] .st-pm-dot{background:#ab47bc}",
     ".st-pmask[data-state=\"askyou\"] .st-pm-ntitle{color:#b869c6}",
-    "#st-mask-layer:not([data-st-anim=\"ping\"]) .st-pmask[data-state=\"askyou\"]::after{content:\"\";position:absolute;inset:0;background:#ab47bc;opacity:.08;pointer-events:none;animation:stAskBreathe 2.8s ease-in-out infinite}",
+    "#st-mask-layer:not([data-st-anim=\"ping\"]) .st-pmask[data-state=\"askyou\"] .st-pm-dot{animation:stDotPulse 2.8s ease-in-out infinite}",
+    "@keyframes stDotPulse{0%,100%{box-shadow:0 0 0 0 rgba(171,71,188,.5)}50%{box-shadow:0 0 0 5px rgba(171,71,188,0)}}",
     "#st-mask-layer[data-st-anim=\"ping\"] .st-pmask[data-state=\"askyou\"] .st-pm-ring{border-color:#ab47bc;animation:stAskPing 1.6s cubic-bezier(.22,.8,.3,1) infinite}",
     "@keyframes stAskPing{0%{transform:scale(.5);opacity:.95}70%{opacity:.35}100%{transform:scale(3.5);opacity:0}}",
-    "@media (prefers-reduced-motion: reduce){#st-mask-layer:not([data-st-anim=\"ping\"]) .st-pmask[data-state=\"askyou\"]::after{animation:none;opacity:.18}#st-mask-layer[data-st-anim=\"ping\"] .st-pmask[data-state=\"askyou\"] .st-pm-ring{animation:none}}",
+    "@media (prefers-reduced-motion: reduce){#st-mask-layer:not([data-st-anim=\"ping\"]) .st-pmask[data-state=\"askyou\"] .st-pm-dot{animation:none}#st-mask-layer[data-st-anim=\"ping\"] .st-pmask[data-state=\"askyou\"] .st-pm-ring{animation:none}}",
     /* hover 退霜：整板透明度降低露出窗格原内容 */
-    ".st-pmask.st-hover{opacity:.28;transition-delay:0ms}",
+    ".st-pmask.st-hover{/* hover 退霜暂时移除（小M 12-09 15:05）；恢复=还原本行 opacity:.28 */}",
     ".st-pmask{transition:opacity 220ms cubic-bezier(.22,.8,.3,1)}",
     ".st-pm-hotkey{margin-inline-start:auto;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 55%,transparent);background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 8%,transparent);padding:1px 5px;border-radius:4px;white-space:nowrap}",
     "@media (prefers-reduced-motion: reduce){.st-pmask{transition:none!important}}",
@@ -1022,17 +1065,32 @@ const MASK_CSS = [
     ".st-pmask[data-state=\"err\"] .st-pm-ntitle{color:#ef9a9a}",
     ".st-pm-nbody{flex:0 1 auto;min-height:0;font-size:11px;line-height:1.55;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 72%,transparent);white-space:normal;word-break:break-word;overflow:hidden}",
     ".st-pmask[data-state=\"reply\"] .st-pm-nbody,.st-pmask[data-state=\"waityou\"] .st-pm-nbody{color:var(--chat-text,var(--text,#e4e6ea))}",
-    ".st-pmask.st-tier0 .st-pm-nbody{max-height:1.6em}",
+    ".st-pmask.st-tier0 .st-pm-nbody{flex:0 1 auto;min-height:0;overflow:hidden}",
     ".st-pmask.st-tier1 .st-pm-nbody{max-height:3.2em}",
     ".st-pmask.st-tier2 .st-pm-nbody{max-height:5.2em}",
     /* P1 时长元数据行 + 动作提示 */
     ".st-pm-nmeta{flex:none;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9px;color:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 48%,transparent);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
     ".st-pm-naction{flex:none;font-size:10px;color:var(--accent,#4f8cff)}",
     ".st-pmask.st-tier0 .st-pm-naction{display:none}",
-    ".st-pm-bar{position:relative;height:4px;width:100%;border-radius:2px;background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 10%,transparent);overflow:hidden}",
+    ".st-pm-bar{position:relative;flex:none;height:4px;width:100%;border-radius:2px;background:color-mix(in srgb,var(--chat-text,var(--text,#e4e6ea)) 18%,transparent);overflow:hidden}",
     /* 档位刻度覆盖层：每 16.667%（=5min/30min 窗口）一条 hairline，全程可见不受填充宽度影响（小M 12-08：保留档位方便观察进度） */
     ".st-pm-bar::after{content:\"\";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0,transparent calc(16.6667% - 1px),rgba(0,0,0,.38) calc(16.6667% - 1px),rgba(0,0,0,.38) 16.6667%)}",
-    ".st-pm-bar-fill{height:100%;width:0%;border-radius:2px;background:var(--accent,#4f8cff);transition:width 400ms cubic-bezier(.22,.8,.3,1),background-color 400ms cubic-bezier(.22,.8,.3,1)}",
+    "/* REQ-20261209 窄档进度竖条：左缘 3px，fill 顶部向下收缩，纵向五线刻度；状态边条（::before）让位隐藏 */",
+    ".st-pmask.st-tier0 .st-pm-bar,.st-pmask.st-richv .st-pm-bar{position:absolute;left:0;top:0;bottom:0;width:3px;height:auto;border-radius:0 2px 2px 0}",
+    ".st-pmask.st-tier0 .st-pm-bar .st-pm-bar-fill,.st-pmask.st-richv .st-pm-bar .st-pm-bar-fill{width:100%;height:auto}",
+    ".st-pmask.st-tier0 .st-pm-bar::after,.st-pmask.st-richv .st-pm-bar::after{background:repeating-linear-gradient(180deg,transparent 0,transparent calc(16.6667% - 1px),rgba(0,0,0,.38) calc(16.6667% - 1px),rgba(0,0,0,.38) 16.6667%)}",
+    ".st-pmask.st-tier0::before,.st-pmask.st-richv::before{display:none}",
+    ".st-pmask.st-h .st-pm-bar .st-pm-bar-fill{width:auto;height:100%}",
+    ".st-pmask.st-tier0{padding-left:8px}.st-pmask.st-richv{padding-left:8px}",
+    ".st-pm-bar-fill{height:100%;width:0%;border-radius:2px;background:var(--accent,#4f8cff);transition:width 400ms cubic-bezier(.22,.8,.3,1),height 400ms cubic-bezier(.22,.8,.3,1),background-color 400ms cubic-bezier(.22,.8,.3,1)}",
+    "/* 方案 B 状态形态分叉动画（小M 17:59 拍板）：flow 运行流动条纹 / breath 等待呼吸 / blink 出错闪烁 */",
+    ".st-pm-bar-fill.flow{background-image:repeating-linear-gradient(180deg,currentColor 0 6px,rgba(0,0,0,.35) 6px 12px);animation:stFlowStripes 900ms linear infinite}",
+    "@keyframes stFlowStripes{0%{background-position:0 0}100%{background-position:0 -24px}}",
+    ".st-pm-bar-fill.breath{animation:stBreathOp 2.2s ease-in-out infinite}",
+    "@keyframes stBreathOp{0%,100%{opacity:1}50%{opacity:.35}}",
+    ".st-pm-bar-fill.blink{animation:stErrBlink 1.1s ease-in-out infinite}",
+    "@keyframes stErrBlink{0%,100%{opacity:1}50%{opacity:.45}}",
+    "@media (prefers-reduced-motion: reduce){.st-pm-bar-fill.flow,.st-pm-bar-fill.breath,.st-pm-bar-fill.blink{animation:none}}",
     ".st-pm-bar-fill[data-level=\"low\"]{background:#4caf50}",
     ".st-pm-bar-fill[data-level=\"mid\"]{background:#ffb74d}",
     ".st-pm-bar-fill[data-level=\"high\"]{background:#ef5350}",
@@ -1065,8 +1123,11 @@ const MASK_CSS = [
     ".st-pmask.st-richv .st-pm-hotkey{display:none}",
     ".st-pmask.st-richv .st-pm-ntitle{margin-top:10px;font-size:13.5px;font-weight:650;line-height:1.3;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}",
     /* nbody 的 max-height:none 承接自 v2.1 旧段（demo delta 层未含因基线已带）：豁免 tier0 1.6em 截断，正文以 clamp3/xl clamp5 为准 */
-    ".st-pmask.st-richv .st-pm-nbody{margin-top:7px;font-size:11.5px;line-height:1.6;flex:0 0 auto;max-height:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}",
-    ".st-pmask.st-richv.st-richv-xl .st-pm-nbody{-webkit-line-clamp:5}",
+    ".st-pmask.st-richv .st-pm-nbody{margin-top:6px;font-size:10.5px;line-height:1.5;flex:0 1 auto;min-height:0;overflow:hidden}",
+    ".st-pmask.st-tier0 .st-pm-nbody{font-size:10.5px;line-height:1.5}",
+    ".st-pmask.st-tier0 .st-step .sd,.st-pmask.st-richv .st-step .sd{display:none}",
+    ".st-pmask.st-tier0 .st-step,.st-pmask.st-richv .st-step{margin-bottom:4px}",
+    ".st-pmask.st-richv.st-richv-xl .st-pm-nbody{}/* clamp5 随 block 级 st-step 失效一并移除（flex 预算制接管）*/",
     ".st-pmask.st-richv .st-pm-nmeta{margin-top:auto;padding-top:12px;font-size:9.5px}",
     ".st-pmask.st-richv .st-pm-bar{margin-top:8px}",
     ".st-pmask.st-richv .st-pm-naction{display:none}",
@@ -1076,7 +1137,27 @@ const MASK_CSS = [
     ".st-pmask.st-h .st-pm-ntitle{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
     ".st-pmask.st-h .st-pm-nmeta{flex:0 0 auto}",
     ".st-pmask.st-h .st-pm-naction{flex:0 0 auto}",
-    ".st-pmask.st-h .st-pm-nbody,.st-pmask.st-h .st-pm-bar,.st-pmask.st-h .st-pm-user,.st-pmask.st-h .st-pm-sep{display:none!important}",
+    ".st-pmask.st-h .st-pm-nbody,.st-pmask.st-h .st-pm-user,.st-pmask.st-h .st-pm-sep{display:none!important}",
+    /* ── REQ-20261209 蒙版风格切换（小M：A1/A2/A3 全保留，/ 命令+配置+平铺台切换器）──
+       data-mask-style 属性挂 #st-mask-layer；glass=默认（无覆盖=现状毛玻璃中性）。 */
+    "/* 风格 HUD：monospace+切角直角+neon 绿状态（饱和度收敛） */",
+    "#st-mask-layer[data-mask-style=\"hud\"] .st-pmask{background:#0d0d0d;border:1px solid #1f3d1f;border-radius:0;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}",
+    "#st-mask-layer[data-mask-style=\"hud\"] .st-pm-dot{border-radius:0;background:#00e67a}",
+    "#st-mask-layer[data-mask-style=\"hud\"] .st-pm-name{color:#c8ffc8;letter-spacing:.02em}",
+    "#st-mask-layer[data-mask-style=\"hud\"] .st-pm-ntitle{color:#00e67a}",
+    "#st-mask-layer[data-mask-style=\"hud\"] .st-pm-nbody{color:rgba(200,255,200,.62);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9.5px}",
+    "#st-mask-layer[data-mask-style=\"hud\"] .st-pm-nmeta{color:rgba(200,255,200,.45)}",
+    "#st-mask-layer[data-mask-style=\"hud\"] .st-pm-bar{background:rgba(0,230,122,.14)}",
+    "/* 风格 OLED：#000 真黑+高对比+无 glow（长挂监控友好） */",
+    "#st-mask-layer[data-mask-style=\"oled\"] .st-pmask{background:#000;border:1px solid rgba(255,255,255,.08)}",
+    "#st-mask-layer[data-mask-style=\"oled\"] .st-pm-dot{box-shadow:none}",
+    "#st-mask-layer[data-mask-style=\"oled\"] .st-ico-num{background:#111;border:1px solid rgba(255,255,255,.22);color:#e0e0e0;border-radius:50%}",
+    "#st-mask-layer[data-mask-style=\"oled\"] .st-pm-ntitle{color:#fff}",
+    "#st-mask-layer[data-mask-style=\"oled\"] .st-pm-nbody{color:rgba(224,224,224,.66)}",
+    "#st-mask-layer[data-mask-style=\"oled\"] .st-pm-nmeta{color:rgba(224,224,224,.55)}",
+    "#st-mask-layer[data-mask-style=\"oled\"] .st-pm-bar{background:rgba(255,255,255,.1)}",
+    "/* REQ-20261209 st-h 横条档恢复细底条（demo sh 同构） */",
+    ".st-pmask.st-h .st-pm-bar{position:absolute;left:0;right:0;bottom:0;height:3px;flex:none}",
 ].join("\n");
 const maskRuntime = { styleEl: null, layer: null, tickTimer: null, panes: new Map(), hoverMask: null, onMove: null, onPtrDown: null, list: null };
 /* BUG2（2026-12-07 小M 报障）：宿主 handlePaneFocus 绑 cell pointerdown 且不过滤鼠标按键，
@@ -1306,20 +1387,80 @@ function renderMask(mp, s, st, paneTitle, hotkey) {
         /* V7 分组/仓库（降级：tier0 只显 repo，tier1/2 全显 group·repo）——SessionRow 现成字段（D3 结案） */
         /* D3 注：groups/worktree/repository 字段在新版 gateway schema 存在，本仓 pin 的 plugin-sdk 类型未含——
            结构化安全读 + 缺席优雅降级（不阻塞旧版 gateway） */
+        /* REQ-20261209 16:31 二次勘查更正：SessionRow schema（sessions-row-BBbrJChe.d.ts）全字段在位——
+           worktree{branch,repoRoot} / repository{branch} / groups[] / projectId / workspaceDir 均为可选字段；
+           sessions_list 工具此前返回 compact 投影（rowMode 字段裁剪）误导「API 无字段」结论。
+           nmeta 升级标签式属性行（demo 形态）：分组/仓库/分支/项目——字段缺席段优雅跳过 */
         const row = s;
-        const repo = row?.worktree?.repoRoot ? row.worktree.repoRoot.split("/").filter(Boolean).pop() : row?.workspaceDir ? row.workspaceDir.split("/").filter(Boolean).pop() : "";
-        const group = row?.groups?.length ? row.groups[row.groups.length - 1].groupId : "";
-        const gr = st.tier === 0 ? (repo || "") : [group, repo].filter(Boolean).join(" · ");
-        nmeta.textContent = st.durCapLabel + " " + fmtDur(st.durMin) + (gr ? " · " + gr : "") + (st.unread ? " · 有未读消息" : "");
+        const repoName = row?.worktree?.repoRoot ? row.worktree.repoRoot.split("/").filter(Boolean).pop() : row?.workspaceDir ? row.workspaceDir.split("/").filter(Boolean).pop() : "";
+        const branch = row?.worktree?.branch || row?.repository?.branch || "";
+        const group = row?.group || (row?.groups?.length ? row.groups[row.groups.length - 1].groupId : row?.swarmGroupId || "");
+        const proj = row?.projectId || "";
+        const parts = [];
+        if (group)
+            parts.push("分组 " + group);
+        if (repoName)
+            parts.push("仓库 " + repoName);
+        if (branch)
+            parts.push("分支 " + branch);
+        if (proj)
+            parts.push("项目 " + proj);
+        nmeta.textContent = st.durCapLabel + " " + fmtDur(st.durMin) + (parts.length ? " · " + parts.join(" · ") : "") + (st.unread ? " · 有未读消息" : "");
     }
     const barFill = mp.mask.querySelector(".st-pm-bar-fill");
     /* P1B：切换安静窗（1s）内跳过强度条样式写入——每 tick 触发 width/bg 400ms 过渡是切换期过渡泛滥源之一 */
     /* REQ-20261207-wait-fade 终版：耗尽式年龄条（统一 30min 窗口 + 紧急度三色 + CSS 档位刻度 ::after）。Math.max(4) 残宽移除（PM v2.2 归零语义），cap 后空条+轨道静默端态，永不卡死满宽 */
+    /* REQ-20261209 小M：轨道条按状态语义显示——idle/fresh 无时长行动价值，隐藏（5 态显示：work/waityou/err/askyou/waitsub/reply） */
+    const barEl = mp.mask.querySelector(".st-pm-bar");
+    if (barEl)
+        barEl.style.display = (st.key === "idle" || st.key === "fresh") ? "none" : "";
     if (barFill && Date.now() >= switchQuietUntil) {
         const barLvl = barLevelOf(st.durMin / BAR_WINDOW_MIN);
-        barFill.style.width = barFillPct(st.durMin) + "%";
+        /* REQ-20261209 小M：窄档（tier0/richv 竖窗）进度条移左缘竖条（demo sv v9.3j 同构）——fill 写 height；宽档保持横向 width */
+        const verticalBar = !mp.mask.classList.contains("st-h") && (mp.mask.classList.contains("st-tier0") || mp.mask.classList.contains("st-richv"));
+        /* REQ-20261209 小M 17:59 拍板方案 B（demo redesign-v9-bar-states 四案对照选定）：状态形态分叉——
+           work/waitsub 流动条纹（运行中动态感，残宽≥12% 保流动可见）；waityou/askyou 呼吸透明度（召唤动作）；
+           err 满条闪烁（强提示）；reply 蓝增长；idle/fresh 已由上方 barEl 分支隐藏。恒状态色（内联覆盖 data-level 映射） */
+        const barRatio = Math.min(1, st.durMin / BAR_WINDOW_MIN);
+        let fillPct = 0, fillColor = "#566070", fillCls = "";
+        switch (st.key) {
+            case "work":
+                fillPct = Math.max(12, (1 - barRatio) * 100);
+                fillColor = "#4caf50";
+                fillCls = "flow";
+                break;
+            case "waitsub":
+                fillPct = Math.max(12, (1 - barRatio) * 100);
+                fillColor = "#26a69a";
+                fillCls = "flow";
+                break;
+            case "waityou":
+                fillPct = barRatio * 100;
+                fillColor = "#ffb74d";
+                fillCls = "breath";
+                break;
+            case "askyou":
+                fillPct = barRatio * 100;
+                fillColor = "#ab47bc";
+                fillCls = "breath";
+                break;
+            case "err":
+                fillPct = 100;
+                fillColor = "#ef5350";
+                fillCls = "blink";
+                break;
+            case "reply":
+                fillPct = barRatio * 100;
+                fillColor = "#4f8cff";
+                break;
+        }
+        if (verticalBar)
+            barFill.style.height = fillPct + "%";
+        else
+            barFill.style.width = fillPct + "%";
+        barFill.style.background = fillColor;
+        barFill.className = "st-pm-bar-fill" + (fillCls ? " " + fillCls : "");
         barFill.dataset.level = barLvl;
-        barFill.style.opacity = st.durMin >= BAR_WINDOW_MIN ? "0.35" : "";
     }
     const action = mp.mask.querySelector(".st-pm-naction");
     if (action)

@@ -15,26 +15,15 @@
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
-    "properties": {
-      "maskStyle": {
-        "type": "string",
-        "enum": [
-          "glass",
-          "oled",
-          "hud"
-        ],
-        "default": "glass",
-        "description": "蒙版风格：glass 毛玻璃（默认）/ oled 纯黑 / hud 终端 HUD。运行时可在平铺台页面切换（localStorage 持久）。"
-      }
-    }
+    "properties": {}
   },
   "activation": {
     "onStartup": true
   },
   "controlUi": {
-    "entry": "dist/control-ui/2be3b7f225fa319aa0ef0d6c3ea1ebbf01d51a4258624a2a6cf7b09e53c6498a/index.js",
+    "entry": "dist/control-ui/e1cd8f3aa82af7a48eec89ecb971471b515c04fd7b7aee0f178a5d8f306d737e/index.js",
     "styles": [
-      "dist/control-ui/2be3b7f225fa319aa0ef0d6c3ea1ebbf01d51a4258624a2a6cf7b09e53c6498a/index.css"
+      "dist/control-ui/e1cd8f3aa82af7a48eec89ecb971471b515c04fd7b7aee0f178a5d8f306d737e/index.css"
     ]
   },
   "contracts": {

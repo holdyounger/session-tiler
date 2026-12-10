@@ -18,6 +18,9 @@ gh run download "$RUN_ID" -R "$REPO" -n "$ARTIFACT" -D "$WORK"
 
 rsync -a --delete "$WORK/dist/" "$EXT/dist/"
 cp "$WORK/openclaw.plugin.json" "$EXT/openclaw.plugin.json"
+# 安全防护（2026-12-10 事故）：世界可写文件会被网关插件扫描拒绝加载（blocked: world-writable path mode=777）
+find "$EXT" -type d -exec chmod 755 {} + 2>/dev/null
+find "$EXT" -type f -exec chmod 644 {} + 2>/dev/null
 rm -rf "$WORK"
 echo "产物已落位 $EXT"
 

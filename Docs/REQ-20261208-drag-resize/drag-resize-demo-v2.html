@@ -1,0 +1,558 @@
+<!-- ssot-exempt: 2026-12-08 拖拽实验归档 demo（引擎同源标准定稿前历史文件，仅供 REQ-20261208 存档） -->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>drag-resize V2 · REQ-20261208 手动优先 + 切换自动接管 · 交互对比 demo</title>
+<style>
+  :root{
+    --bg:#0f1216; --bg2:#141920; --bg3:#1c2330;
+    --line:#2a3342; --text:#e4e6ea; --dim:#8b94a3; --faint:#5f6876;
+    --accent:#4d9fff; --warn:#e0a63f;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:14px/1.65 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:880px;margin:0 auto;padding:26px 20px 90px}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px;background:var(--bg3);padding:1px 6px;border-radius:5px}
+
+  /* ===== 页头 ===== */
+  header .pageline{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  header h1{font-size:20px;margin:0}
+  .verchip{font-family:ui-monospace,monospace;font-size:12px;padding:2px 10px;border-radius:6px;background:hsl(210 60% 32%/.35);color:#9cc8ff;border:1px solid hsl(210 60% 50%/.45)}
+  .crumbs{margin:8px 0 0;font-size:12.5px;color:var(--dim)}
+  .crumbs b{color:var(--text);font-weight:600}
+  .placeholder{margin:10px 0 0;padding:8px 12px;border:1px dashed #4a5468;border-radius:8px;color:var(--faint);font-size:12.5px;background:hsl(220 30% 50%/.05)}
+  .idea{margin:12px 0 0;padding:10px 14px;border-left:3px solid var(--accent);background:hsl(210 60% 40%/.08);border-radius:0 8px 8px 0;font-size:13px}
+  .idea b{color:#9cc8ff}
+  .legend{margin:12px 0 0;color:var(--dim);font-size:12px}
+  .legend .k{color:#b9c2cf}
+
+  /* ===== 区块 ===== */
+  .block{margin:30px 0 0;border:1px solid var(--line);border-radius:14px;background:var(--bg2);padding:16px 18px 14px}
+  .verline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .ver{font-family:ui-monospace,monospace;font-size:12px;padding:2px 10px;border-radius:6px;background:hsl(210 60% 30%/.35);color:#9cc8ff;border:1px solid hsl(210 60% 50%/.4);white-space:nowrap}
+  .blk-1b .ver{background:hsl(262 55% 34%/.3);color:#cbb2ff;border-color:hsl(262 60% 60%/.45)}
+  .blk-ctrl .ver{background:hsl(220 10% 45%/.18);color:#aab2bf;border-color:hsl(220 10% 55%/.35)}
+  .vername{font-size:16px;font-weight:700}
+  .spec{margin:8px 0 0;color:var(--dim);font-size:12.5px}
+  .spec b{color:#b9c2cf;font-weight:600}
+  .observe{margin:10px 2px 0;color:var(--faint);font-size:12px}
+  .observe b{color:var(--dim)}
+
+  /* 徽标 HUD */
+  .hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 8px}
+  .badge{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--bg3);border:1px solid var(--line);color:var(--dim)}
+  .badge b{color:var(--text);font-weight:600}
+  .badge.focus{border-color:hsl(210 70% 55%/.55)}
+  .badge.manual b{color:var(--warn)}
+  .badge.flash{animation:flash .65s ease}
+  @keyframes flash{0%{background:hsl(40 90% 55%/.28)}100%{background:var(--bg3)}}
+
+  /* 操作按钮 */
+  .ops{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 10px}
+  .ops button{font:inherit;font-size:12.5px;background:var(--bg3);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+  .ops button:hover{border-color:var(--accent)}
+  .ops button:active{transform:translateY(1px)}
+
+  /* ===== mini 平铺（生产 chat-split-view 同构：列内 3 格 + 2 分割条） ===== */
+  .tiler{position:relative;height:420px;background:var(--bg);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;overflow:hidden;user-select:none;-webkit-user-select:none}
+
+  .pane{position:relative;display:flex;flex-direction:column;min-width:0;overflow:hidden;cursor:pointer;
+        flex-grow:var(--st-grow,1);flex-shrink:1;flex-basis:0%;min-height:var(--st-minh,52px);
+        background:hsl(var(--h,220) 25% 10%);
+        transition:flex-grow 320ms cubic-bezier(.22,.8,.3,1),min-height 320ms cubic-bezier(.22,.8,.3,1)}
+  .tiler.dragging .pane{transition:none}
+  .blk-ctrl .pane{transition:flex-grow 500ms cubic-bezier(.22,.8,.3,1),min-height 500ms cubic-bezier(.22,.8,.3,1)}
+  .blk-ctrl .tiler.dragging .pane{transition:none}
+  .pane.focused{background:hsl(var(--h,220) 38% 14%);box-shadow:inset 0 0 0 1.5px hsl(var(--h,220) 70% 58%/.55)}
+  .pane.just-moved{animation:breath .8s ease}
+  @keyframes breath{0%{box-shadow:inset 0 0 0 1px transparent}30%{box-shadow:inset 0 0 0 2.5px hsl(var(--h,220) 80% 62%/.75)}100%{box-shadow:inset 0 0 0 1px transparent}}
+
+  .p-head{flex:none;display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid hsl(var(--h,220) 22% 18%);font-size:12.5px;font-weight:600;color:#d9dee6}
+  .p-dot{flex:none;width:9px;height:9px;border-radius:50%;background:hsl(var(--h,220) 68% 58%)}
+  .p-right{margin-left:auto;display:flex;gap:6px;align-items:center}
+  .p-focus-tag{display:none;font-size:10.5px;font-weight:600;color:hsl(var(--h,220) 80% 75%);border:1px solid hsl(var(--h,220) 70% 58%/.5);padding:1px 8px;border-radius:999px;background:hsl(var(--h,220) 60% 40%/.15)}
+  .pane.focused .p-focus-tag{display:inline-block}
+  .p-unread{font-size:10.5px;color:#ffd98a;background:hsl(40 80% 50%/.14);border:1px solid hsl(40 80% 60%/.4);padding:1px 8px;border-radius:999px}
+  .p-body{flex:1;min-height:0;padding:10px 12px 4px;display:flex;flex-direction:column;justify-content:flex-end;gap:7px;overflow:hidden}
+  .p-msg{max-width:80%;width:fit-content;font-size:12px;line-height:1.5;padding:5px 9px;border-radius:9px;background:hsl(var(--h,220) 20% 17%);color:#d3d9e2}
+  .p-msg.me{align-self:flex-end;background:hsl(var(--h,220) 42% 24%)}
+  .p-input{flex:none;margin:4px 10px 9px;padding:6px 10px;border-radius:8px;border:1px solid hsl(var(--h,220) 20% 22%);background:hsl(var(--h,220) 20% 12%);color:var(--faint);font-size:11.5px}
+
+  .divider{flex:none;height:10px;position:relative;z-index:5;display:flex;align-items:center;justify-content:center;cursor:row-resize;touch-action:none}
+  .divider .grip{width:46px;height:4px;border-radius:2px;background:#3a465a;transition:background .15s}
+  .divider:hover .grip,.divider.active .grip{background:var(--accent)}
+  .divider.deny{cursor:not-allowed}
+  .divider.deny .grip{background:#313b49;opacity:.55}
+
+  .toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%) translateY(8px);max-width:88%;background:#2b2313;border:1px solid hsl(40 70% 50%/.55);color:#ffd98a;font-size:12px;line-height:1.5;padding:6px 14px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:9;text-align:center}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  footer{margin-top:34px;color:var(--faint);font-size:12px;border-top:1px solid var(--line);padding-top:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="pageline">
+    <h1>拖拽分割条 × 自动调衡 · 交互对比</h1>
+    <span class="verchip">drag-resize V2</span>
+  </div>
+  <p class="crumbs">REQ-20261208-drag-resize ·
+    <a href="drag-resize-demo.html">← V1（drag-resize-demo.html · 初版：手动 vs 自动二选一）</a>
+    ｜ 本页 <b>drag-resize-demo-v2.html</b>（V1 页尾有回链）
+  </p>
+  <p class="placeholder">候选组合待调研二轮结果补充：＿＿＿＿＿＿（占位——二轮调研结论回填此处）</p>
+  <p class="idea"><b>本轮核心候选（小M 想法）：</b>手动优先 + 切换窗格自动接管——<b>手动逻辑只在聚焦窗口生效</b>。
+    拖「聚焦格相邻」分割条 → 手动尺寸生效（聚焦格 + 相邻格锁定，自动调衡不再覆盖）；
+    切换聚焦到其他窗格 → 自动调衡重新接管布局（按聚焦抢占权重模型重分配）。1a / 1b 两个子变体同区块对比 + 纯自动对照组。</p>
+  <p class="legend"><span class="k">口径（三区块一致）：</span>
+    分配引擎与生产 session-tiler <code>allocateMin</code> 同源——非聚焦格 weight=0 只保最小蒙版档，
+    聚焦格按 <code>score^0.6</code>（γ≈0.6）抢剩余全部空间；保底档为生产 300/132/96px 的半缩放：
+    <b>聚焦 150 / 未读 76 / 闲置 52</b>（px，demo 尺度）；保底总和超限按比例收缩（物理约束）。
+    尺寸变化统一 <code>flex-grow 320ms cubic-bezier(.22,.8,.3,1)</code>；拖拽期间关闭过渡（指针直读），松手恢复；对照组回弹 500ms。</p>
+</header>
+
+<!-- ================= V2-1a ================= -->
+<section class="block blk-1a" id="blk-1a">
+  <div class="verline"><span class="ver">drag-resize V2-1a</span><span class="vername">聚焦域手动 · 切换全量重算</span></div>
+  <p class="spec">口径：拖「聚焦格相邻」分割条 → 该两格手动锁定（自动调衡不再覆盖）；
+    <b>切换聚焦 → manual 全部丢弃</b>，按聚焦权重 γ=0.6 + 保底档<b>全量重算</b>（320ms）。</p>
+  <div class="hud">
+    <span class="badge focus">聚焦格：<b class="v-focus">B</b></span>
+    <span class="badge manual">manual 边界：<b class="v-manual">0/2</b> · 锁定 <b class="v-locked">0</b> 格</span>
+    <span class="badge">自动域：<b class="v-autodomain">A B C</b></span>
+    <span class="badge">未读：<b class="v-unread">无</b></span>
+  </div>
+  <div class="ops">
+    <button type="button" class="op-rotate">▶ 聚焦轮换（A→B→C）</button>
+    <button type="button" class="op-msg">⚡ 模拟新消息（随机格未读档）</button>
+    <button type="button" class="op-reset">↺ 重置布局</button>
+  </div>
+  <div class="tiler">
+    <div class="pane" data-i="0" style="--h:210">
+      <div class="p-head"><span class="p-dot"></span>会话 A · montarius
+        <span class="p-right"><span class="p-focus-tag">聚焦</span><span class="p-unread" hidden>未读</span></span></div>
+      <div class="p-body">
+        <div class="p-msg">12.4 分支的拖拽流畅度你测了吗？</div>
+        <div class="p-msg me">测了，分割条跟手，但松手就被调衡弹回去了</div>
+        <div class="p-msg">所以才要做「手动优先」这轮对比 demo</div>
+      </div>
+      <div class="p-input">输入消息…</div>
+    </div>
+    <div class="divider" data-i="0" aria-label="分割条 A|B"><span class="grip"></span></div>
+    <div class="pane" data-i="1" style="--h:262">
+      <div class="p-head"><span class="p-dot"></span>会话 B · claude
+        <span class="p-right"><span class="p-focus-tag">聚焦</span><span class="p-unread" hidden>未读</span></span></div>
+      <div class="p-body">
+        <div class="p-msg">V2 按你的想法重做了：手动只在聚焦域生效</div>
+        <div class="p-msg me">切窗格的时候自动要重新接管，1a 全量重算、1b 留基线</div>
+        <div class="p-msg">两个变体都在这页，直接拖分割条对比体感</div>
+        <div class="p-msg me">好，我挨个试</div>
+      </div>
+      <div class="p-input">输入消息…</div>
+    </div>
+    <div class="divider" data-i="1" aria-label="分割条 B|C"><span class="grip"></span></div>
+    <div class="pane" data-i="2" style="--h:168">
+      <div class="p-head"><span class="p-dot"></span>会话 C · researcher
+        <span class="p-right"><span class="p-focus-tag">聚焦</span><span class="p-unread" hidden>未读</span></span></div>
+      <div class="p-body">
+        <div class="p-msg">二轮调研的候选组合整理好了</div>
+        <div class="p-msg me">发我，结论回填到页头占位行</div>
+      </div>
+      <div class="p-input">输入消息…</div>
+    </div>
+    <div class="toast"></div>
+  </div>
+  <p class="observe"><b>观察点：</b>拖完手动后<b>点其他窗格切换聚焦</b> → 手动结果被清空，三格完全回到权重分配（手动不残留）；
+    切回来也不会恢复——这是 1a 与 1b 的唯一分界。</p>
+</section>
+
+<!-- ================= V2-1b ================= -->
+<section class="block blk-1b" id="blk-1b">
+  <div class="verline"><span class="ver">drag-resize V2-1b</span><span class="vername">聚焦域手动 · 基线保留</span></div>
+  <p class="spec">口径：同 1a，但<b>切换聚焦时手动尺寸成为新基线</b>：手动格按基线保底（硬下限），
+    自动按聚焦权重 γ=0.6 在基线之上分配剩余空间——手动结果部分可见保留（320ms）。</p>
+  <div class="hud">
+    <span class="badge focus">聚焦格：<b class="v-focus">B</b></span>
+    <span class="badge manual">manual 边界：<b class="v-manual">0/2</b> · 锁定 <b class="v-locked">0</b> 格</span>
+    <span class="badge">自动域：<b class="v-autodomain">A B C</b></span>
+    <span class="badge">未读：<b class="v-unread">无</b></span>
+  </div>
+  <div class="ops">
+    <button type="button" class="op-rotate">▶ 聚焦轮换（A→B→C）</button>
+    <button type="button" class="op-msg">⚡ 模拟新消息（随机格未读档）</button>
+    <button type="button" class="op-reset">↺ 重置布局</button>
+  </div>
+  <div class="tiler">
+    <div class="pane" data-i="0" style="--h:210">
+      <div class="p-head"><span class="p-dot"></span>会话 A · montarius
+        <span class="p-right"><span class="p-focus-tag">聚焦</span><span class="p-unread" hidden>未读</span></span></div>
+      <div class="p-body">
+        <div class="p-msg">1b 的感觉应该是「手动过的地方记着」</div>
+        <div class="p-msg me">对，切完聚焦还能看出我拖过的形状</div>
+        <div class="p-msg">聚焦格只在基线之上抢空间</div>
+      </div>
+      <div class="p-input">输入消息…</div>
+    </div>
+    <div class="divider" data-i="0" aria-label="分割条 A|B"><span class="grip"></span></div>
+    <div class="pane" data-i="1" style="--h:262">
+      <div class="p-head"><span class="p-dot"></span>会话 B · claude
+        <span class="p-right"><span class="p-focus-tag">聚焦</span><span class="p-unread" hidden>未读</span></span></div>
+      <div class="p-body">
+        <div class="p-msg">基线 = 手动尺寸变成硬下限（与 allocateMin 的 minRatios 同位）</div>
+        <div class="p-msg me">那聚焦格想放大时空间从哪来？</div>
+        <div class="p-msg">从未锁定的闲置格回落里来；基线吃满时按比例收缩（物理约束）</div>
+        <div class="p-msg me">明白了，试一下极端拖法</div>
+      </div>
+      <div class="p-input">输入消息…</div>
+    </div>
+    <div class="divider" data-i="1" aria-label="分割条 B|C"><span class="grip"></span></div>
+    <div class="pane" data-i="2" style="--h:168">
+      <div class="p-head"><span class="p-dot"></span>会话 C · researcher
+        <span class="p-right"><span class="p-focus-tag">聚焦</span><span class="p-unread" hidden>未读</span></span></div>
+      <div class="p-body">
+        <div class="p-msg">我把对比维度记下来了：手动残留度、聚焦响应性</div>
+        <div class="p-msg me">这两个维度正好区分 1a / 1b</div>
+      </div>
+      <div class="p-input">输入消息…</div>
+    </div>
+    <div class="toast"></div>
+  </div>
+  <p class="observe"><b>观察点：</b>拖完手动后切换聚焦 → 手动格尺寸<b>保留为新基线</b>，聚焦格在基线之上抢剩余，未锁定的闲置格回落保底档；
+    若手动基线已吃满空间，聚焦格按保底收缩分到空间（与生产物理约束一致）。</p>
+</section>
+
+<!-- ================= V2 对照 ================= -->
+<section class="block blk-ctrl" id="blk-ctrl">
+  <div class="verline"><span class="ver">drag-resize V2 对照</span><span class="vername">纯自动（无手动）= 生产现状</span></div>
+  <p class="spec">口径：对照组——分割条可以拖拽预览，但<b>松手即被自动调衡回弹</b>（500ms，即生产现状），
+    手动无法立足；聚焦切换同样全量按权重重算。用于对比 1a / 1b 的手动体感。</p>
+  <div class="hud">
+    <span class="badge focus">聚焦格：<b class="v-focus">B</b></span>
+    <span class="badge manual">manual 边界：<b class="v-manual">0/2</b>（纯自动）· 锁定 <b class="v-locked">0</b> 格</span>
+    <span class="badge">自动域：<b class="v-autodomain">全部（纯自动）</b></span>
+    <span class="badge">未读：<b class="v-unread">无</b></span>
+  </div>
+  <div class="ops">
+    <button type="button" class="op-rotate">▶ 聚焦轮换（A→B→C）</button>
+    <button type="button" class="op-msg">⚡ 模拟新消息（随机格未读档）</button>
+    <button type="button" class="op-reset">↺ 重置布局</button>
+  </div>
+  <div class="tiler">
+    <div class="pane" data-i="0" style="--h:210">
+      <div class="p-head"><span class="p-dot"></span>会话 A · montarius
+        <span class="p-right"><span class="p-focus-tag">聚焦</span><span class="p-unread" hidden>未读</span></span></div>
+      <div class="p-body">
+        <div class="p-msg">这个区块就是现在的线上行为</div>
+        <div class="p-msg me">拖了也白拖，500ms 弹回去</div>
+      </div>
+      <div class="p-input">输入消息…</div>
+    </div>
+    <div class="divider" data-i="0" aria-label="分割条 A|B"><span class="grip"></span></div>
+    <div class="pane" data-i="1" style="--h:262">
+      <div class="p-head"><span class="p-dot"></span>会话 B · claude
+        <span class="p-right"><span class="p-focus-tag">聚焦</span><span class="p-unread" hidden>未读</span></span></div>
+      <div class="p-body">
+        <div class="p-msg">对照基准：调衡永远赢，手动永远输</div>
+        <div class="p-msg me">所以小M 才要「手动优先」的候选</div>
+        <div class="p-msg">先在这里找找现状的体感基线</div>
+      </div>
+      <div class="p-input">输入消息…</div>
+    </div>
+    <div class="divider" data-i="1" aria-label="分割条 B|C"><span class="grip"></span></div>
+    <div class="pane" data-i="2" style="--h:168">
+      <div class="p-head"><span class="p-dot"></span>会话 C · researcher
+        <span class="p-right"><span class="p-focus-tag">聚焦</span><span class="p-unread" hidden>未读</span></span></div>
+      <div class="p-body">
+        <div class="p-msg">对照组数据点：回弹延迟 500ms</div>
+        <div class="p-msg me">和 1a/1b 摆在一页直接比</div>
+      </div>
+      <div class="p-input">输入消息…</div>
+    </div>
+    <div class="toast"></div>
+  </div>
+  <p class="observe"><b>观察点：</b>任何拖拽松手后 500ms 内自动调衡回弹到权重位（现状体感基线）；
+    试试和 1a 拖同样的量，感受「手动被保留」与「手动被吞掉」的差别。</p>
+</section>
+
+<footer>
+  REQ-20261208-drag-resize · drag-resize V2（V2-1a / V2-1b / V2 对照）· 单文件零依赖 · 2026-12-08 生成
+  · 版本留存：V1（drag-resize-demo.html）保留不覆盖，本页为 V2，双链互跳。
+  · 本轮不 commit 不 push。
+</footer>
+
+</div>
+
+<script>
+"use strict";
+/* ================================================================
+   分配引擎：生产 session-tiler「聚焦抢占」同源（REQ-20261207 v2）
+   - 非聚焦格（含工作/未读）weight=0，只保最小蒙版档
+   - 聚焦格按 score^0.6 抢剩余全部空间（γ≈0.6）
+   - allocateMin：先保底，剩余幂分配给 important 格；保底总和超限按比例收缩
+   demo 保底档 = 生产 300/132/96px 半缩放 → 150/76/52px（demo 尺度 420px）
+   ================================================================ */
+var GAMMA = 0.6;
+var FOCUSED_MIN = 150, UNREAD_MIN = 76, IDLE_MIN = 52, ABS_FLOOR = 24;
+var DRAG_MIN = 34;          // 拖拽进行中两格瞬时下限（px）
+var DIV_H = 10;             // 分割条占位高（px）
+var FOCUS_SCORE = 8;        // 聚焦格分数（单聚焦格时只影响池内占比，幂次 γ 才是形状）
+var NAMES = ["A", "B", "C"];
+var DIV_LABEL = [["A", "B"], ["B", "C"]];
+
+/* 生产 allocateMin 同源：带逐项硬下限的零和分配 */
+function allocateMin(scores, minRatios, importances) {
+  var n = scores.length;
+  var mins = minRatios.map(function (r) { return Math.min(Math.max(r, 0), 0.9); });
+  var used = mins.reduce(function (a, b) { return a + b; }, 0);
+  if (used >= 0.98) return mins.map(function (m) { return m / used; });
+  var pool = 1 - used;
+  var ws = scores.map(function (v, i) {
+    return (importances && !importances[i]) ? 0 : Math.pow(Math.max(v, 1), GAMMA);
+  });
+  var wsum = ws.reduce(function (a, b) { return a + b; }, 0);
+  if (wsum <= 0) {
+    var base = mins.map(function (m) { return Math.max(m, 0); });
+    var bsum = base.reduce(function (a, b) { return a + b; }, 0);
+    if (bsum <= 0) return mins.map(function () { return 1 / n; });
+    return base.map(function (m) { return m + (pool * m) / bsum; });
+  }
+  return mins.map(function (m, i) { return m + (pool * ws[i]) / wsum; });
+}
+
+function initBlock(root, mode) {
+  var tiler = root.querySelector(".tiler");
+  var panes = Array.prototype.slice.call(root.querySelectorAll(".pane"));
+  var dividers = Array.prototype.slice.call(root.querySelectorAll(".divider"));
+  var st = { mode: mode, focus: 1, manual: new Set(), unread: new Set(), grow: [1, 1, 1] };
+  var drag = null, toastTimer = null, lastManual = -1;
+
+  function q(sel) { return root.querySelector(sel); }
+  function lockedPanes() {
+    var s = new Set();
+    st.manual.forEach(function (d) { s.add(d); s.add(d + 1); });
+    return Array.from(s);
+  }
+  function adjDivs() {
+    var a = new Set();
+    if (st.focus > 0) a.add(st.focus - 1);
+    if (st.focus < panes.length - 1) a.add(st.focus);
+    return a;
+  }
+  function tierPx(i) {
+    return st.focus === i ? FOCUSED_MIN : (st.unread.has(i) ? UNREAD_MIN : IDLE_MIN);
+  }
+  function toast(msg) {
+    var t = q(".toast");
+    t.textContent = msg;
+    t.classList.add("on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove("on"); }, 2400);
+  }
+
+  function writeGrow(vals, mark) {
+    st.grow = vals.map(function (v) { return Math.max(v, 0.001); });
+    panes.forEach(function (p, i) {
+      p.style.setProperty("--st-grow", String(Math.max(1, Math.round(st.grow[i] * 1000))));
+    });
+    if (mark) markGrowChange();
+  }
+
+  /* 变化微呼吸：--st-grow 变化幅度 >8% 才闪 outline（生产 markJustMoved 同语义） */
+  function markGrowChange() {
+    panes.forEach(function (p) {
+      var g = p.style.getPropertyValue("--st-grow");
+      var last = p.dataset.stGrowLast;
+      if (last && last !== g) {
+        var d = Math.abs(Number(g) - Number(last)) / Math.max(Number(g), 1);
+        if (d > 0.08) {
+          p.classList.remove("just-moved");
+          void p.offsetWidth;
+          p.classList.add("just-moved");
+          setTimeout(function () { p.classList.remove("just-moved"); }, 850);
+        }
+      }
+      p.dataset.stGrowLast = g;
+    });
+  }
+
+  /* 自动调衡：baseline=true 时手动格当前比例并入硬下限（1b 基线保留 / 环境调衡不覆盖手动格） */
+  function autoBalance(opts) {
+    var baseline = !!(opts && opts.baseline) && st.manual.size > 0;
+    var S = Math.max(120, tiler.clientHeight - DIV_H * dividers.length);
+    var floors = panes.map(function (_, i) { return tierPx(i); });
+    var cap = S * 0.92;
+    var sumF = floors.reduce(function (a, b) { return a + b; }, 0);
+    if (sumF > cap) floors = floors.map(function (p) { return Math.max(ABS_FLOOR, Math.round(p * cap / sumF)); });
+    var baseRatio = panes.map(function () { return 0; });
+    if (baseline) {
+      var total = st.grow.reduce(function (a, b) { return a + b; }, 0);
+      st.manual.forEach(function (d) {
+        baseRatio[d] = Math.max(baseRatio[d], st.grow[d] / total);
+        baseRatio[d + 1] = Math.max(baseRatio[d + 1], st.grow[d + 1] / total);
+      });
+    }
+    var effMinPx = floors.map(function (p, i) { return Math.max(p, Math.round(baseRatio[i] * S)); });
+    var minR = effMinPx.map(function (p) { return p / S; });
+    var scores = panes.map(function (_, i) { return st.focus === i ? FOCUS_SCORE : 1; });
+    var imp = panes.map(function (_, i) { return st.focus === i; });
+    var shares = allocateMin(scores, minR, imp);
+    panes.forEach(function (p, i) { p.style.setProperty("--st-minh", effMinPx[i] + "px"); });
+    writeGrow(shares, true);
+  }
+
+  function setFocus(i) {
+    if (i === st.focus) return;
+    st.focus = i;
+    if (st.mode === "1a") {
+      st.manual.clear();                 // 1a：切换即丢弃手动，全量重算
+      autoBalance({ baseline: false });
+    } else if (st.mode === "1b") {
+      autoBalance({ baseline: true });   // 1b：手动成为新基线，自动在其上分配
+    } else {
+      autoBalance({ baseline: false });  // 对照：纯自动
+    }
+    render();
+  }
+
+  function render() {
+    panes.forEach(function (p, i) {
+      p.classList.toggle("focused", i === st.focus);
+      var un = p.querySelector(".p-unread");
+      if (un) un.hidden = !st.unread.has(i);
+    });
+    var adj = st.mode === "ctrl" ? new Set([0, 1]) : adjDivs();
+    dividers.forEach(function (dv) {
+      var di = Number(dv.dataset.i);
+      var ok = adj.has(di);
+      dv.classList.toggle("deny", !ok);
+      dv.title = st.mode === "ctrl"
+        ? "拖拽预览 → 松手 500ms 自动调衡回弹（现状）"
+        : (ok
+          ? "手动拖拽：锁定 " + DIV_LABEL[di][0] + " | " + DIV_LABEL[di][1] + "（自动调衡不再覆盖）"
+          : "非聚焦相邻分割条：手动逻辑不生效——先聚焦相邻窗格");
+    });
+    var lock = lockedPanes();
+    q(".v-focus").textContent = NAMES[st.focus];
+    q(".v-manual").textContent = st.mode === "ctrl" ? "0/2" : (st.manual.size + "/2");
+    q(".v-locked").textContent = st.mode === "ctrl" ? "0" : String(lock.length);
+    var dom = NAMES.filter(function (_, i) { return lock.indexOf(i) === -1; }).join(" ");
+    q(".v-autodomain").textContent = st.mode === "ctrl" ? "全部（纯自动）" : (dom || "—");
+    var unreadList = NAMES.filter(function (_, i) { return st.unread.has(i); }).join(" ");
+    q(".v-unread").textContent = unreadList || "无";
+    var mb = q(".badge.manual");
+    var cnt = st.mode === "ctrl" ? 0 : st.manual.size;
+    if (lastManual !== -1 && cnt !== lastManual) {
+      mb.classList.remove("flash"); void mb.offsetWidth; mb.classList.add("flash");
+    }
+    lastManual = cnt;
+  }
+
+  /* 聚焦切换入口：点窗格（生产 pointerdown 激活语义）/ 轮换按钮 */
+  panes.forEach(function (p, i) {
+    p.addEventListener("pointerdown", function () { setFocus(i); });
+  });
+  q(".op-rotate").addEventListener("click", function () { setFocus((st.focus + 1) % panes.length); });
+  q(".op-msg").addEventListener("click", function () {
+    var pool = panes.map(function (_, i) { return i; }).filter(function (i) { return i !== st.focus; });
+    var pick = pool[Math.floor(Math.random() * pool.length)];
+    if (st.unread.has(pick)) st.unread.delete(pick); else st.unread.add(pick);
+    autoBalance({ baseline: st.mode !== "ctrl" });  // 手动格不被覆盖（对照组全量回弹）
+    render();
+  });
+  q(".op-reset").addEventListener("click", function () {
+    st.unread.clear(); st.manual.clear(); st.focus = 1;
+    autoBalance({ baseline: false });
+    render();
+    toast("已重置：聚焦 B，manual 清空，回到纯自动权重");
+  });
+
+  /* 分割条拖拽：pointer events + setPointerCapture + rAF 节流 */
+  dividers.forEach(function (dv) {
+    var di = Number(dv.dataset.i);
+    var raf = 0, pendingY = 0;
+
+    function frame() {
+      raf = 0;
+      if (!drag) return;
+      var total = drag.topH0 + drag.botH0;
+      var delta = pendingY - drag.startY;
+      var topH = Math.min(total - DRAG_MIN, Math.max(DRAG_MIN, drag.topH0 + delta));
+      var botH = total - topH;
+      var gsum = st.grow[di] + st.grow[di + 1];
+      writeGrow(st.grow.map(function (g, i) {
+        if (i === di) return gsum * topH / total;
+        if (i === di + 1) return gsum * botH / total;
+        return g;
+      }), false);
+    }
+
+    dv.addEventListener("pointerdown", function (e) {
+      var ok = st.mode === "ctrl" || adjDivs().has(di);
+      if (!ok) {
+        e.preventDefault();
+        toast("手动逻辑只在聚焦窗格相邻分割条生效——先聚焦 " + DIV_LABEL[di][0] + " 或 " + DIV_LABEL[di][1]);
+        var mb = q(".badge.manual");
+        mb.classList.remove("flash"); void mb.offsetWidth; mb.classList.add("flash");
+        return;
+      }
+      e.preventDefault();
+      dv.setPointerCapture(e.pointerId);
+      var rt = panes[di].getBoundingClientRect();
+      var rb = panes[di + 1].getBoundingClientRect();
+      drag = { startY: e.clientY, topH0: rt.height, botH0: rb.height };
+      if (st.mode !== "ctrl") st.manual.add(di);
+      /* 拖拽期间把两格硬下限临时放开，松手后 manual 格以手动尺寸为新下限 */
+      panes[di].style.setProperty("--st-minh", ABS_FLOOR + "px");
+      panes[di + 1].style.setProperty("--st-minh", ABS_FLOOR + "px");
+      tiler.classList.add("dragging");
+      dv.classList.add("active");
+      if (st.mode !== "ctrl") render();
+    });
+
+    dv.addEventListener("pointermove", function (e) {
+      if (!drag) return;
+      pendingY = e.clientY;
+      if (!raf) raf = requestAnimationFrame(frame);
+    });
+
+    function end(e) {
+      if (!drag) return;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      try {
+        if (dv.hasPointerCapture(e.pointerId)) dv.releasePointerCapture(e.pointerId);
+      } catch (_) { /* ignore */ }
+      drag = null;
+      tiler.classList.remove("dragging");
+      dv.classList.remove("active");
+      if (st.mode === "ctrl") {
+        autoBalance({ baseline: false });  // 现状：松手即 500ms 回弹
+      } else {
+        var rt = panes[di].getBoundingClientRect();
+        var rb = panes[di + 1].getBoundingClientRect();
+        panes[di].style.setProperty("--st-minh", Math.round(rt.height) + "px");      // 手动尺寸=硬下限
+        panes[di + 1].style.setProperty("--st-minh", Math.round(rb.height) + "px");  // 相邻格同锁
+      }
+      render();
+    }
+    dv.addEventListener("pointerup", end);
+    dv.addEventListener("pointercancel", end);
+  });
+
+  /* 初始布局：与生产一致的自动权重（聚焦 B） */
+  autoBalance({ baseline: false });
+  render();
+}
+
+initBlock(document.getElementById("blk-1a"), "1a");
+initBlock(document.getElementById("blk-1b"), "1b");
+initBlock(document.getElementById("blk-ctrl"), "ctrl");
+</script>
+</body>
+</html>

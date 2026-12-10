@@ -6,6 +6,7 @@ import {
   type ControlUiViewContext,
 } from "openclaw/plugin-sdk/control-ui";
 import { handleHotkey, spatialOrder, type HotkeyDeps, type HotkeySlot } from "./hotkey.js";
+import { VERSION } from "./version.js";
 import { dragManualState, manualGate, enterManualLatch, clearManualLatch } from "./drag-manual.js";
 import { startUserRailLayer } from "./user-rail.js";
 import { activeDescendants, isBusyRow, type SubBusyRow } from "./session-state.js";
@@ -177,6 +178,20 @@ function refreshSubBusy(host: ControlUiHost): void {
   const seen = new Set(rows.map((r) => r.key));
   const merged: readonly SubBusyRow[] = [...rows, ...extraRows.filter((e) => !seen.has(e.key))];
   subActiveCount = activeDescendants(merged);
+}
+
+/* REQ-20261210 卡顿三刀之一：双 tick（maskTick/balanceTick 各 500ms）各自全量调 refreshSubBusy——
+   每 500ms 重复两遍 rows 扫描+activeDescendants。节流窗内共享一次结果
+   （subActiveCount 是模块级标量，两 tick 相位差最多滞后半周期，与 500ms 判定粒度同阶）。
+   审计采纳：节流窗与 TICK_MS 常量绑定（调 tick 频率时同步生效），不双魔法数字。 */
+const TICK_INTERVAL_MS = 500;
+const SUB_BUSY_SHARED_WINDOW_MS = TICK_INTERVAL_MS - 100;
+let subBusyLastRun = 0;
+function refreshSubBusyShared(host: ControlUiHost): void {
+  const now = Date.now();
+  if (now - subBusyLastRun < SUB_BUSY_SHARED_WINDOW_MS) return;
+  subBusyLastRun = now;
+  refreshSubBusy(host);
 }
 
 /** 忙碌语义：自身运行中 或 派生子树中有活跃后代（等待子任务返回） */
@@ -1148,6 +1163,10 @@ const MASK_CSS = [
      per-state 底色体系保留，透明度经 color-mix 注入（深色 55%/48% = Mica 深色区间）+ backdrop blur+saturate(1.8)；
      浅色主题玻璃 tint 双态（V8.2 遗留补课，72%/66% 浅色区间）；prefers-reduced-transparency 降级回实底无 blur */
   ".st-pmask{position:fixed;overflow:hidden;border-radius:var(--radius-md,10px);pointer-events:none;display:flex;flex-direction:column;gap:6px;padding:10px 12px 9px;background:linear-gradient(180deg,color-mix(in srgb,var(--st-mask-bg,#232830) 55%,transparent),color-mix(in srgb,var(--st-mask-bg2,#1e232b) 48%,transparent));backdrop-filter:blur(16px) saturate(1.8);-webkit-backdrop-filter:blur(16px) saturate(1.8);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--border) 80%,transparent)}",
+  /* REQ-20261210 卡顿三刀之三：动画期实底降级（跟随环活跃时 toggle .st-anim）——blur 整窗格每帧重采样是 GPU 巨兽。
+   特异性用 #st-mask-layer 前缀压过 [data-theme-mode="light"] .st-pmask（同序后置会覆盖）；
+   背景走主题变量（--st-mask-bg 在 light/OLED/HUD 各自定义），实底色自动跟随主题。 */
+  "#st-mask-layer .st-pmask.st-anim{backdrop-filter:none !important;-webkit-backdrop-filter:none !important;background:linear-gradient(180deg,var(--st-mask-bg,#232830) 82%,var(--st-mask-bg2,#1e232b) 78%)}",
   "[data-theme-mode=\"light\"] .st-pmask{background:linear-gradient(180deg,color-mix(in srgb,var(--st-mask-bg,#e9ebef) 72%,transparent),color-mix(in srgb,var(--st-mask-bg2,#e2e5ea) 66%,transparent))}",
   "@media (prefers-reduced-transparency: reduce){.st-pmask{background:linear-gradient(180deg,var(--st-mask-bg,#232830),var(--st-mask-bg2,#1e232b));backdrop-filter:none;-webkit-backdrop-filter:none}}",
   /* 五态底色（深色） */
@@ -1563,7 +1582,7 @@ const askRuntime = new Map<HTMLElement, number>();
 function maskTick(host: ControlUiHost): void {
   const layer = maskRuntime.layer;
   if (!layer) return;
-  refreshSubBusy(host); // REQ-20261207-waitsub：蒙版判定前重算（每 500ms 全量，无残留）
+  refreshSubBusyShared(host); // REQ-20261210：双 tick 共享（400ms 节流窗，砍重复全量扫描）
   const seen = new Set<HTMLElement>();
   const slots = spatialSlots(host); // REQ-20261207：每轮 tick 算一次空间编号（500ms 跟随布局变化）
   const panes = findChatPanes();
@@ -1769,7 +1788,7 @@ export function balanceTick(host: ControlUiHost): void {
   }
   stripManualFlex(); /* 清 latch：剥离快照 inline，自动调衡 var 机制重获主权 */
   for (const v of views) v.classList.add("st-balance-on");
-  refreshSubBusy(host); // REQ-20261207-waitsub：调衡权重前重算
+  refreshSubBusyShared(host); // REQ-20261210：双 tick 共享
   const colEls = [...document.querySelectorAll<HTMLElement>(".chat-split-view__column")];
   if (!colEls.length) return;
   const vh = window.innerHeight || 720;
@@ -1940,7 +1959,7 @@ export function startBalanceLayer(host: ControlUiHost): () => void {
     }
   };
   document.addEventListener("pointerdown", onCellPointer, { capture: true });
-  const timer = setInterval(tick, 500);
+  const timer = setInterval(tick, TICK_INTERVAL_MS);
   tick();
   /* REQ-20261208-drag-resize 手动态事件接线：divider 事件 bubbles+composed → document 捕获可达
      （调研二轮 §2.4 主通道）；resize-start 拽拽帧停写+摘 st-balance-on（D8 跟手），
@@ -1989,10 +2008,11 @@ export function startMaskLayer(host: ControlUiHost): () => void {
       /* 宿主 DOM 变化窗口期静默，下一轮恢复 */
     }
   };
-  maskRuntime.tickTimer = window.setInterval(tick, 500);
+  maskRuntime.tickTimer = window.setInterval(tick, TICK_INTERVAL_MS);
   tick();
   /* P1D：切换动画期间蒙版几何逐帧跟随（rAF 环；隐藏 tab rAF 停 → 500ms tick 兜底不受影响） */
   let followRaf = 0;
+  let animClassOn = false; // st-anim class 当前态（只在翻转帧写 DOM）
   let followUntil = 0;
   const followLoop = () => {
     try {
@@ -2000,8 +2020,23 @@ export function startMaskLayer(host: ControlUiHost): () => void {
     } catch {
       /* 窗格结构变化窗口期静默，下一帧恢复 */
     }
-    if (Date.now() < followUntil) followRaf = requestAnimationFrame(followLoop);
-    else followRaf = 0;
+    /* REQ-20261210 卡顿三刀之三：跟随环活跃期蒙版关 blur——backdrop-filter blur(16px) saturate(1.8)
+       对整窗格面积每帧重采样是 GPU 巨兽（demo 无此项）；动画期实底渐变（背景已有 55%/48% 不透明度），
+       环退场后恢复毛玻璃。（审计采纳：class 只在翻转帧写入，非每帧 toggle） */
+    const layerNow = maskRuntime.layer;
+    const animating = Date.now() < followUntil;
+    if (animating !== animClassOn) {
+      animClassOn = animating;
+      layerNow?.classList.toggle("st-anim", animating);
+    }
+    if (animating) followRaf = requestAnimationFrame(followLoop);
+    else {
+      followRaf = 0;
+      if (animClassOn) {
+        animClassOn = false;
+        layerNow?.classList.remove("st-anim");
+      }
+    }
   };
   const kickFollow = () => {
     followUntil = Date.now() + 700;
@@ -2018,6 +2053,11 @@ export function startMaskLayer(host: ControlUiHost): () => void {
     if (te.propertyName !== "flex-grow" && te.propertyName !== "width") return;
     const t = ev.target;
     if (!(t instanceof Element) || !t.closest(".chat-split-view__cell,.chat-split-view__column")) return;
+    /* REQ-20261210 卡顿三刀之二：断 transitionrun 无限续命——原实现每个过渡事件都 kickFollow(+700ms)，
+       balanceTick 写 --st-grow → 320ms 过渡 → 每个过渡事件反咷 kick → rAF 环永不退场
+       （环内 maskGeometrySync 每帧读 rect+写几何 + 蒙版 blur 重采样）。改：环活着则不再续命，
+       700ms 固定窗口自然退场（覆盖 320ms 过渡动画足够）；环死后新过渡才重新 kick。 */
+    if (followRaf && Date.now() < followUntil) return;
     kickFollow();
   };
   document.addEventListener("pointerdown", onCellPointerFollow, { capture: true });
@@ -2128,6 +2168,14 @@ export default defineControlUiPlugin({
         },
       }),
     );
+
+    // 版本标记（REQ-20261210 版本自提升机制）：验收版本唯一化——DOM/控制台一眼可查
+    safeRegister("version-mark", () => {
+      window.__ST_VERSION = VERSION;
+      document.documentElement.dataset.stVersion = VERSION;
+      console.info(`[session-tiler] v${VERSION}`);
+      return () => {};
+    }) ?? (() => {});
 
     // R5/R6：split 列宽管理器全局挂载（激活即生效，不依赖替换面路由——
     // dashboard 等路由替换面不挂载导致管理器缺席的实测教训；替换面内的局部挂载会自动让位）

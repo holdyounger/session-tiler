@@ -1,10 +1,10 @@
 {
   "name": "openclaw-plugin-session-tiler",
-  "version": "0.1.0",
+  "version": "0.1.4",
   "type": "module",
   "private": true,
   "scripts": {
-    "build": "tsc -p tsconfig.json && openclaw plugins build",
+    "build": "node scripts/bump-version.mjs && tsc -p tsconfig.json && openclaw plugins build",
     "build:demo": "esbuild src/demo-engine.ts --bundle --format=iife --charset=utf8 --outfile=Docs/_engine/engine.js",
     "validate": "openclaw plugins validate --json",
     "pack": "openclaw plugins pack --json"

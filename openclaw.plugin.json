@@ -2,7 +2,7 @@
   "id": "session-tiler",
   "name": "Session Tiler",
   "description": "Automated multi-session layout (tiling/focus) for the OpenClaw Control UI.",
-  "version": "0.1.0",
+  "version": "0.1.4",
   "categories": [
     "developer-tools"
   ],
@@ -15,26 +15,15 @@
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
-    "properties": {
-      "maskStyle": {
-        "type": "string",
-        "enum": [
-          "glass",
-          "oled",
-          "hud"
-        ],
-        "default": "glass",
-        "description": "蒙版风格：glass 毛玻璃（默认）/ oled 纯黑 / hud 终端 HUD。运行时可在平铺台页面切换（localStorage 持久）。"
-      }
-    }
+    "properties": {}
   },
   "activation": {
     "onStartup": true
   },
   "controlUi": {
-    "entry": "dist/control-ui/2be3b7f225fa319aa0ef0d6c3ea1ebbf01d51a4258624a2a6cf7b09e53c6498a/index.js",
+    "entry": "dist/control-ui/cfda111dad159fc7bed3a36dadbf33be151a19460f47ca27557356a901437bc8/index.js",
     "styles": [
-      "dist/control-ui/2be3b7f225fa319aa0ef0d6c3ea1ebbf01d51a4258624a2a6cf7b09e53c6498a/index.css"
+      "dist/control-ui/cfda111dad159fc7bed3a36dadbf33be151a19460f47ca27557356a901437bc8/index.css"
     ]
   },
   "contracts": {

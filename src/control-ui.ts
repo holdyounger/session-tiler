@@ -194,6 +194,34 @@ function refreshSubBusyShared(host: ControlUiHost): void {
   refreshSubBusy(host);
 }
 
+/* REQ-20261210 卡顿治理第一刀：合并 balanceTick/maskTick 双 500ms interval 为单一主 tick。
+   原两层各起一个 interval（相位固定错开），切换 session 时两轮读写交叉叠加 transitionrun 反扑
+   → 实测 5fps / gBCR 1174（详见 .workbuddy/memory/2026-12-10.md 拆分 A/B）。
+   合并后单一 interval、按 priority 排序执行：maskTick(0) 读几何在前，balanceTick(1) 写 --st-grow 在后，
+   消除"写 grow → 同 tick 读 rect"的强制同步布局。订阅者独立退订；最后一个退订时清表，
+   逐层 dispose 容错与测试隔离（f3: dispose 后 interval 不再触发）均保持。 */
+type TickSubscriber = { fn: () => void; priority: number };
+const tickSubscribers: TickSubscriber[] = [];
+let sharedTickTimer: number | null = null;
+const runSharedTick = (): void => {
+  for (const sub of tickSubscribers) sub.fn(); // 各 sub 自带 try/catch，单层失败不阻断另一层
+};
+/** 注册共享 tick；返回退订函数（最后一个订阅者退订时自动停表）。priority 小者先执行。 */
+function subscribeTick(fn: () => void, priority: number): () => void {
+  const sub: TickSubscriber = { fn, priority };
+  tickSubscribers.push(sub);
+  tickSubscribers.sort((a, b) => a.priority - b.priority);
+  if (sharedTickTimer == null) sharedTickTimer = window.setInterval(runSharedTick, TICK_INTERVAL_MS);
+  return () => {
+    const i = tickSubscribers.indexOf(sub);
+    if (i >= 0) tickSubscribers.splice(i, 1);
+    if (tickSubscribers.length === 0 && sharedTickTimer != null) {
+      window.clearInterval(sharedTickTimer);
+      sharedTickTimer = null;
+    }
+  };
+}
+
 /** 忙碌语义：自身运行中 或 派生子树中有活跃后代（等待子任务返回） */
 function isBusy(s: ControlUiSession): boolean {
   return isBusyRow(s, subActiveCount);
@@ -1312,13 +1340,12 @@ type MaskedPane = { el: HTMLElement; mask: HTMLDivElement; sig: string; icoEl: H
 const maskRuntime: {
   styleEl: HTMLStyleElement | null;
   layer: HTMLDivElement | null;
-  tickTimer: number | null;
   panes: Map<HTMLElement, MaskedPane>;
   hoverMask: HTMLDivElement | null;
   onMove: ((e: MouseEvent) => void) | null;
   onPtrDown: ((e: PointerEvent) => void) | null;
   list: ListBadgeRuntime | null;
-} = { styleEl: null, layer: null, tickTimer: null, panes: new Map(), hoverMask: null, onMove: null, onPtrDown: null, list: null };
+} = { styleEl: null, layer: null, panes: new Map(), hoverMask: null, onMove: null, onPtrDown: null, list: null };
 
 /* BUG2（2026-12-07 小M 报障）：宿主 handlePaneFocus 绑 cell pointerdown 且不过滤鼠标按键，
    右键穿透会把非激活窗格置为 active → 蒙版被摘 + 布局重调。非主键（右/中键）在 capture
@@ -1589,20 +1616,30 @@ function maskTick(host: ControlUiHost): void {
   /* P1 塌缩修复（2026-12-07）：每轮一次批量决策（粘滞绑定 + 同 tick 去重），
      中间态风暴期间粘滞保持 → 蒙版显示不塌缩；精确匹配路径行为零变化 */
   const assigned = assignSessions(host, panes);
-  for (let pi = 0; pi < panes.length; pi++) {
-    const el = panes[pi];
+  /* REQ-20261210 卡顿治理第二刀：批量读后批量写（消除 layout thrashing）。
+     原实现每窗格读两次 getBoundingClientRect（下方 rect + r），中间夹建 mask 的 DOM 写入与
+     detectAskSignal 子树查询——切换重排时形成"读→写→读"强制回流（实测 gBCR 1174）。
+     改：进入循环前一次性批量采集全部几何/标题，循环内只读缓存、不再触碰布局读取 API。 */
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  const frame = panes.map((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      el,
+      r,
+      title: paneSessionTitle(el),
+      active: el.classList.contains("chat-split-view__cell--active"),
+      area: Math.min(Math.max((r.width * r.height) / (vw * vh), 0.01), 0.95),
+    };
+  });
+  for (let pi = 0; pi < frame.length; pi++) {
+    const { el, r, title, active: nativeActive, area } = frame[pi];
     seen.add(el);
     const { s } = assigned[pi];
-    const title = paneSessionTitle(el);
     const quiet = Date.now() < switchQuietUntil; // P1G：切换安静窗——内容渲染推迟（几何由 P1D 逐帧跟随，文字陈旧 ≤1s 无感）
-    // 活动窗格双保险：宿主原生 --active 修饰类优先，selectedKey 匹配兜底
-    const active = el.classList.contains("chat-split-view__cell--active") || (!!s && s.key === host.sessions.selectedKey);
-    // 窗格面积占比（视口为基准）→ 蒙版数据密度三档
-    const rect = el.getBoundingClientRect();
-    const vw = window.innerWidth || 1280;
-    const vh = window.innerHeight || 720;
-    const area = Math.min(Math.max((rect.width * rect.height) / (vw * vh), 0.01), 0.95);
-    const paneWidth = rect.width;
+    // 活动窗格双保险：宿主原生 --active 修饰类优先，selectedKey 匹配兜底（nativeActive 已在批量读阶段采集）
+    const active = nativeActive || (!!s && s.key === host.sessions.selectedKey);
+    const paneWidth = r.width;
     let mp = maskRuntime.panes.get(el);
     if (active) {
       if (mp) {
@@ -1621,7 +1658,6 @@ function maskTick(host: ControlUiHost): void {
       maskRuntime.panes.set(el, mp);
       // 建格渲染由本 tick 下方无条件调用承担（同一调用内，免双写）
     }
-    const r = el.getBoundingClientRect();
     /* askyou 检测（REQ-20261208）：DOM 信号 + 2-tick 防抖；信号消失即刻回落 */
     let askPending = false;
     if (s) {
@@ -1959,7 +1995,7 @@ export function startBalanceLayer(host: ControlUiHost): () => void {
     }
   };
   document.addEventListener("pointerdown", onCellPointer, { capture: true });
-  const timer = setInterval(tick, TICK_INTERVAL_MS);
+  const unsubscribeTick = subscribeTick(tick, 1); // 优先级 1：maskTick(0) 读几何之后才写 --st-grow
   tick();
   /* REQ-20261208-drag-resize 手动态事件接线：divider 事件 bubbles+composed → document 捕获可达
      （调研二轮 §2.4 主通道）；resize-start 拽拽帧停写+摘 st-balance-on（D8 跟手），
@@ -1977,7 +2013,7 @@ export function startBalanceLayer(host: ControlUiHost): () => void {
   document.addEventListener("resize-start", onResizeStart, { capture: true });
   document.addEventListener("resize-end", onResizeEnd, { capture: true });
   return () => {
-    window.clearInterval(timer);
+    unsubscribeTick();
     cancelFollow();
     document.removeEventListener("pointerdown", onCellPointer, { capture: true });
     document.removeEventListener("resize-start", onResizeStart, { capture: true });
@@ -2008,7 +2044,7 @@ export function startMaskLayer(host: ControlUiHost): () => void {
       /* 宿主 DOM 变化窗口期静默，下一轮恢复 */
     }
   };
-  maskRuntime.tickTimer = window.setInterval(tick, TICK_INTERVAL_MS);
+  const unsubscribeTick = subscribeTick(tick, 0); // 优先级 0：先读几何，balanceTick(1) 后写 --st-grow
   tick();
   /* P1D：切换动画期间蒙版几何逐帧跟随（rAF 环；隐藏 tab rAF 停 → 500ms tick 兜底不受影响） */
   let followRaf = 0;
@@ -2089,8 +2125,7 @@ export function startMaskLayer(host: ControlUiHost): () => void {
     if (maskRuntime.onPtrDown) document.removeEventListener("pointerdown", maskRuntime.onPtrDown, { capture: true });
     maskRuntime.onPtrDown = null;
     maskRuntime.hoverMask = null;
-    if (maskRuntime.tickTimer != null) window.clearInterval(maskRuntime.tickTimer);
-    maskRuntime.tickTimer = null;
+    unsubscribeTick();
     if (followRaf) cancelAnimationFrame(followRaf);
     followRaf = 0;
     document.removeEventListener("pointerdown", onCellPointerFollow, { capture: true });

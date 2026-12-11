@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "repository": {
+    "revision": null,
+    "baseRevision": "053fbe5012dbc61b1e2ce0404710ce40c759a889",
+    "sourceKind": "working-tree",
+    "root": ".",
+    "url": "https://github.com/holdyounger/session-tiler.git",
+    "language": "ts",
+    "adapter": "typescript@5.9.3",
+    "adapterRevision": 30,
+    "snapshotId": "b3ba40c41385632b48ab0f0eddc367945483ede83724d25e36770feb0073c4df"
+  },
+  "grouping": {
+    "depth": 2,
+    "packageBoundaries": true,
+    "groups": []
+  },
+  "excluded": {
+    "roles": [
+      "generated",
+      "test"
+    ],
+    "files": 18
+  },
+  "modules": [
+    {
+      "id": "docs-_engine",
+      "label": "Docs/_engine",
+      "path": "Docs/_engine",
+      "files": 1,
+      "loc": 373,
+      "fanIn": 0,
+      "fanOut": 0,
+      "instability": null,
+      "entry": [
+        "Docs/_engine/engine.js"
+      ]
+    },
+    {
+      "id": "docs-preview",
+      "label": "Docs/preview",
+      "path": "Docs/preview",
+      "files": 1,
+      "loc": 841,
+      "fanIn": 0,
+      "fanOut": 0,
+      "instability": null,
+      "entry": [
+        "Docs/preview/preview.js"
+      ]
+    },
+    {
+      "id": "src",
+      "label": "src",
+      "path": "src",
+      "files": 14,
+      "loc": 4036,
+      "fanIn": 0,
+      "fanOut": 0,
+      "instability": null,
+      "entry": [
+        "src/index.ts",
+        "src/ask-signal.ts",
+        "src/contract.ts"
+      ]
+    }
+  ],
+  "fileModules": {
+    "Docs/_engine/engine.js": "docs-_engine",
+    "Docs/preview/preview.js": "docs-preview",
+    "src/ask-signal.ts": "src",
+    "src/contract.ts": "src",
+    "src/control-ui.ts": "src",
+    "src/demo-engine.ts": "src",
+    "src/drag-manual.ts": "src",
+    "src/engine.ts": "src",
+    "src/hotkey.ts": "src",
+    "src/index.ts": "src",
+    "src/pane-match.ts": "src",
+    "src/prev-extract.ts": "src",
+    "src/session-icon.ts": "src",
+    "src/session-state.ts": "src",
+    "src/user-rail.ts": "src",
+    "src/wait-fade.ts": "src"
+  },
+  "edges": [],
+  "unresolved": {
+    "external": 32,
+    "outside": 0,
+    "unknown": 1,
+    "opaque": 2
+  }
+}

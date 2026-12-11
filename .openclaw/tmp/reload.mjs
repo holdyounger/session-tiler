@@ -1,0 +1,12 @@
+const ts = await fetch("http://127.0.0.1:9222/json/list").then((r) => r.json());
+const t = ts.find((x) => x.type === "page" && x.url.includes("18789") && x.url.includes("e7a6b"));
+const ws = new WebSocket(t.webSocketDebuggerUrl);
+let id = 0; const p = new Map();
+ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id && p.has(m.id)) { p.get(m.id)(m); p.delete(m.id); } };
+await new Promise((r) => ws.onopen = r);
+const s = (m, q = {}) => new Promise((r) => { const i = ++id; p.set(i, r); ws.send(JSON.stringify({ id: i, method: m, params: q })); });
+const ev = async (e) => (await s("Runtime.evaluate", { expression: e, returnByValue: true })).result?.result?.value;
+console.log("keys:", await ev("JSON.stringify({m:localStorage.getItem('session-tiler.mask.v1'),b:localStorage.getItem('session-tiler.balance.v1')})"));
+await s("Page.reload");
+ws.close();
+console.log("reloaded");

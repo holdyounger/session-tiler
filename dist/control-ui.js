@@ -1965,6 +1965,15 @@ export function startMaskLayer(host) {
     const unsubscribeTick = subscribeTick(tick, 0); // 优先级 0：先读几何，balanceTick(1) 后写 --st-grow
     tick();
     /* P1D：切换动画期间蒙版几何逐帧跟随（rAF 环；隐藏 tab rAF 停 → 500ms tick 兜底不受影响） */
+    /* REQ-20261210 卡顿第三刀·消除 700ms 无效白读：
+       原实现在 pointerdown 就 kick(+700ms)，而 --st-grow 由 balanceTick 经
+       rIC(timeout 250) 延迟写入（宿主重挂载冻结窗实测 ~400ms）——环前 250~400ms
+       在"等 grow"，几何未变却每帧对 5 个 pane 读 rect + 写蒙版几何（纯白读）；过渡结束后
+       又空跑到 700ms 截止。改：环只由 transitionrun（grow 真正开始变化）启动，窗口 =
+       320ms 过渡 + 80ms 派发/rAF 对齐余量 = 400ms——前段等待期零白读，尾部最多多跑 80ms。
+       active 蒙版摘除由 maskTick(500ms) 与环内 maskGeometrySync 共同兜底，不依赖 pointerdown 提前起环。 */
+    const LAYOUT_TRANSITION_MS = 320; // 与 MASK_CSS 的 flex-grow/width 320ms 过渡同值
+    const FOLLOW_WINDOW_MS = LAYOUT_TRANSITION_MS + 80; // transitionrun 派发 + rAF 对齐余量
     let followRaf = 0;
     let animClassOn = false; // st-anim class 当前态（只在翻转帧写 DOM）
     let followUntil = 0;
@@ -1995,18 +2004,37 @@ export function startMaskLayer(host) {
         }
     };
     const kickFollow = () => {
-        followUntil = Date.now() + 700;
+        followUntil = Date.now() + FOLLOW_WINDOW_MS;
         if (!followRaf)
             followRaf = requestAnimationFrame(followLoop);
     };
+    /* REQ-20261210 卡顿第三刀：pointerdown 不再起持续环，改一次性 rAF 同步。
+       原实现点击即 kick(+700ms) 起环，而 grow 要等 rIC 延迟写入（宿主冻结窗 ~400ms）——
+       等待期几何未变却逐帧读 rect+写几何（无效白读，切换期 gBCR 暴涨的主因之一）。
+       改为 pointerdown 只在下一帧做一次 maskGeometrySync（保留 active 蒙版即时摘/挂契约，
+       m2 测试依赖），单帧一次性；真正需要逐帧跟随的 320ms 过渡由 transitionrun 起 400ms 环。 */
+    let oneShotRaf = 0;
     const onCellPointerFollow = (ev) => {
         const t = ev.target;
         if (!(t instanceof Element) || !t.closest(".chat-split-view__cell"))
             return;
         if (ev.button > 0)
             return; // 与 BUG2 守卫同口径：仅左键激活语义
-        kickFollow();
+        if (oneShotRaf)
+            cancelAnimationFrame(oneShotRaf);
+        oneShotRaf = requestAnimationFrame(() => {
+            oneShotRaf = 0;
+            try {
+                maskGeometrySync();
+            }
+            catch {
+                /* 宿主 DOM 变化窗口期静默，过渡环/500ms tick 会兜底 */
+            }
+        });
     };
+    /* transitionrun 才是 320ms 过渡的真正起点（grow 已写入、几何开始变化）——
+       环由它启动，窗口 400ms（320ms 过渡 + 80ms 派发/rAF 对齐余量），覆盖完整过渡且尾部不留白读。
+       第二刀的"环活着不续命"守卫保留：同一批并发 transitionrun 只起一次环，防无限续命。 */
     const onLayoutTransition = (ev) => {
         const te = ev;
         if (te.propertyName !== "flex-grow" && te.propertyName !== "width")
@@ -2014,12 +2042,8 @@ export function startMaskLayer(host) {
         const t = ev.target;
         if (!(t instanceof Element) || !t.closest(".chat-split-view__cell,.chat-split-view__column"))
             return;
-        /* REQ-20261210 卡顿三刀之二：断 transitionrun 无限续命——原实现每个过渡事件都 kickFollow(+700ms)，
-           balanceTick 写 --st-grow → 320ms 过渡 → 每个过渡事件反咷 kick → rAF 环永不退场
-           （环内 maskGeometrySync 每帧读 rect+写几何 + 蒙版 blur 重采样）。改：环活着则不再续命，
-           700ms 固定窗口自然退场（覆盖 320ms 过渡动画足够）；环死后新过渡才重新 kick。 */
         if (followRaf && Date.now() < followUntil)
-            return;
+            return; // 环活着（或窗口未到）不重启，防并发过渡反复续命
         kickFollow();
     };
     document.addEventListener("pointerdown", onCellPointerFollow, { capture: true });
@@ -2059,6 +2083,9 @@ export function startMaskLayer(host) {
         if (followRaf)
             cancelAnimationFrame(followRaf);
         followRaf = 0;
+        if (oneShotRaf)
+            cancelAnimationFrame(oneShotRaf);
+        oneShotRaf = 0;
         document.removeEventListener("pointerdown", onCellPointerFollow, { capture: true });
         document.removeEventListener("transitionrun", onLayoutTransition, { capture: true });
         for (const [, mp] of maskRuntime.panes)

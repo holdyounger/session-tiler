@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>session-tiler · Demo 导航</title>
+<style>
+  :root{--bg:#14161a;--panel:#1b1e24;--hairline:rgba(255,255,255,.09);--text:#e4e6ea;--text2:#9aa0aa;--accent:#4f8cff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;padding:28px 24px 48px;max-width:1080px;margin-inline:auto}
+  h1{font-size:20px;font-weight:600;margin:0 0 4px}
+  .sub{font-size:12px;color:var(--text2);margin-bottom:20px}
+  .sub a{color:var(--accent);text-decoration:none}
+  h2{font-size:15px;font-weight:600;margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--hairline)}
+  h2 .cnt{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--text2);font-weight:400;margin-left:6px}
+  ul{list-style:none;margin:0;padding:0}
+  li{margin:0}
+  a.item{display:flex;gap:10px;align-items:baseline;padding:7px 10px;border-radius:8px;text-decoration:none;color:var(--text)}
+  a.item:hover{background:#22262e}
+  a.item .t{font-size:13.5px;font-weight:500;flex:none}
+  a.item .d{font-size:12px;color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  a.item.ext .t::after{content:" ↗";color:var(--text2);font-size:11px}
+  a.item.ext{color:#b9c6dd}
+  .foot{margin-top:34px;font-size:11px;color:#6d7480}
+</style>
+</head>
+<body>
+<h1>session-tiler · Demo 导航</h1>
+<p class="sub">更新 2026-12-08 · 4173 = 主仓 Docs（本页所在，32 个）· <a href="http://127.0.0.1:4174/">4174</a> = richv 线 Docs（8 个，↗ 标记为跨端口链接）</p>
+
+<h2>等待色（wait-fade）<span class="cnt">2</span></h2>
+<ul>
+  <li><a class="item" href="wait-saturation-demo.html"><span class="t">等待色终版对比</span><span class="d">V1/V2/V3 三口径 + 曲线 D 六档渐进 + 耗尽式底条三态 + 条色规则 + Smin 地板滑块</span></a></li>
+  <li><a class="item" href="wait-fade-progress-options.html"><span class="t">进度条载体五方案存档</span><span class="d">P-A 边条进度 / P-B 右缘 / P-C 底部 / P-D 纯进度 / P-E 档位标（已被 bar-fill 收敛方案取代，留档）</span></a></li>
+</ul>
+
+<h2>蒙版迭代（mask）<span class="cnt">10</span></h2>
+<ul>
+  <li><a class="item" href="mask-variants-demo.html"><span class="t">蒙版六态基线</span><span class="d">真机六态色值同源（work/waitsub/reply/err/waityou/idle）</span></a></li>
+  <li><a class="item" href="mask-variants-demo2.html"><span class="t">蒙版六态基线 v2</span><span class="d">换名绕缓存版本</span></a></li>
+  <li><a class="item" href="mask-askyou-demo.html"><span class="t">第七态 askyou</span><span class="d">「需要你决策」紫 #ab47bc + 呼吸底色（REQ-20261208）</span></a></li>
+  <li><a class="item" href="idle-mask-compress-demo.html"><span class="t">闲置蒙版压缩</span><span class="d">闲置窗格动态压缩 + 蒙版形态</span></a></li>
+  <li><a class="item" href="mask-content-preview-demo.html"><span class="t">蒙版内容预览</span><span class="d">通知卡内容排版预览</span></a></li>
+  <li><a class="item" href="mask-proposals.html"><span class="t">蒙版提案汇总</span><span class="d">早期四方案汇总入口</span></a></li>
+  <li><a class="item" href="mask-proposal-1.html"><span class="t">提案 1</span><span class="d">历史方案留档</span></a></li>
+  <li><a class="item" href="mask-proposal-2.html"><span class="t">提案 2</span><span class="d">历史方案留档</span></a></li>
+  <li><a class="item" href="mask-proposal-3.html"><span class="t">提案 3</span><span class="d">历史方案留档</span></a></li>
+  <li><a class="item" href="mask-proposal-4.html"><span class="t">提案 4</span><span class="d">历史方案留档</span></a></li>
+</ul>
+
+<h2>动画（anim）<span class="cnt">4</span></h2>
+<ul>
+  <li><a class="item" href="layout-anim-demo.html"><span class="t">布局动画方案</span><span class="d">窗格尺寸变化过渡（S1-S4 档位 + 效果维度）</span></a></li>
+  <li><a class="item" href="layout-anim-proposal.html"><span class="t">布局动画提案</span><span class="d">方案文档版</span></a></li>
+  <li><a class="item" href="anim-arch-ab-demo.html"><span class="t">动画架构 A/B</span><span class="d">实现路径对比</span></a></li>
+  <li><a class="item" href="anim-stress-tiers.html"><span class="t">动画分档压测</span><span class="d">多档时长压力场景</span></a></li>
+  <li><a class="item" href="anim-vt-minimal.html"><span class="t">可见性感知动画（极简版）</span><span class="d">后台 tab 落位策略对照</span></a></li>
+</ul>
+
+<h2>平铺台主 demo<span class="cnt">3</span></h2>
+<ul>
+  <li><a class="item" href="workspace-tiler-demo.html"><span class="t">平铺台主 demo</span><span class="d">快捷键 + 蒙版 + 自动调衡（F4 断崖评分）</span></a></li>
+  <li><a class="item" href="workspace-tiler-demo2.html"><span class="t">平铺台主 demo v2</span><span class="d">换名绕缓存版本</span></a></li>
+  <li><a class="item" href="session-tiler-demo.html"><span class="t">session-tiler demo</span><span class="d">早期版本留档</span></a></li>
+</ul>
+
+<h2>session-icon（身份标识）<span class="cnt">5</span></h2>
+<ul>
+  <li><a class="item" href="session-icon/fold-badge-demo.html"><span class="t">折叠徽章 + icon 数字优先</span><span class="d">fold-badge v1，真机同款（num-first 前置+描边）</span></a></li>
+  <li><a class="item" href="session-icon/full-featured-demo.html"><span class="t">全功能基座</span><span class="d">icon/蒙版/快捷键全特性</span></a></li>
+  <li><a class="item" href="session-icon/designs-compare.html"><span class="t">icon 设计方案对比</span><span class="d">哈希色×字形/数字徽章等候选</span></a></li>
+  <li><a class="item" href="session-icon/mask-variants-demo-v2-icon.html"><span class="t">蒙版 + 双元素 icon</span><span class="d">蒙版头行双元素（字形药丸+序号方块）</span></a></li>
+  <li><a class="item" href="session-icon/mask-variants-demo.html"><span class="t">蒙版六态（icon 目录副本）</span><span class="d">session-icon 线工作副本</span></a></li>
+</ul>
+
+<h2>用户消息小地图（minimap）<span class="cnt">4</span></h2>
+<ul>
+  <li><a class="item" href="user-msg-minimap-demo.html"><span class="t">小地图 v1</span><span class="d">初版</span></a></li>
+  <li><a class="item" href="user-msg-minimap-demo2.html"><span class="t">小地图 v2</span><span class="d">迭代版</span></a></li>
+  <li><a class="item" href="user-msg-minimap-demo3.html"><span class="t">小地图 v3</span><span class="d">迭代版</span></a></li>
+  <li><a class="item" href="user-msg-minimap-demo4.html"><span class="t">小地图 v4</span><span class="d">最新版</span></a></li>
+</ul>
+
+<h2>拖拽缩放（REQ-20261208-drag-resize）<span class="cnt">2</span></h2>
+<ul>
+  <li><a class="item" href="REQ-20261208-drag-resize/drag-resize-demo.html"><span class="t">拖拽缩放 v1</span><span class="d">窗格拖拽调宽初版</span></a></li>
+  <li><a class="item" href="REQ-20261208-drag-resize/drag-resize-demo-v2.html"><span class="t">拖拽缩放 v2</span><span class="d">迭代版</span></a></li>
+</ul>
+
+<h2>其他<span class="cnt">1</span></h2>
+<ul>
+  <li><a class="item" href="preview/preview.html"><span class="t">预览页</span><span class="d">预览辅助</span></a></li>
+</ul>
+
+<h2>4174 · richv 线（跨端口）<span class="cnt">8</span></h2>
+<ul>
+  <li><a class="item ext" href="http://127.0.0.1:4174/richv-v4/redesign-demo.html"><span class="t">richv-v4 重设计</span><span class="d">v5.2 重设计 demo（方案 B）</span></a></li>
+  <li><a class="item ext" href="http://127.0.0.1:4174/richv-v4/redesign-v8-research.html"><span class="t">redesign v8·research</span><span class="d">调研版</span></a></li>
+  <li><a class="item ext" href="http://127.0.0.1:4174/richv-v4/redesign-v7-mainline.html"><span class="t">redesign v7·mainline</span><span class="d">主线版</span></a></li>
+  <li><a class="item ext" href="http://127.0.0.1:4174/richv-v4/redesign-v7-native.html"><span class="t">redesign v7·native</span><span class="d">原生版</span></a></li>
+  <li><a class="item ext" href="http://127.0.0.1:4174/richv-v4/redesign-v6-prev.html"><span class="t">redesign v6·prev</span><span class="d">上一版</span></a></li>
+  <li><a class="item ext" href="http://127.0.0.1:4174/richv-v3/workspace-tiler-demo.html"><span class="t">richv-v3 平铺台</span><span class="d">窄竖条 v3（轮次标注版）</span></a></li>
+  <li><a class="item ext" href="http://127.0.0.1:4174/richv-v2/workspace-tiler-demo.html"><span class="t">richv-v2 平铺台</span><span class="d">窄竖条 v2</span></a></li>
+  <li><a class="item ext" href="http://127.0.0.1:4174/"><span class="t">4174 目录</span><span class="d">richv 线 Docs 根目录</span></a></li>
+</ul>
+
+<p class="foot">静态导航 · 新增 demo 后手动补行 · 会话标识：[sess:6fda] · 生成于 2026-12-08</p>
+</body>
+</html>

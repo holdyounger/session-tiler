@@ -1,0 +1,747 @@
+{
+  "schema_version": 1,
+  "repository": {
+    "revision": null,
+    "baseRevision": "053fbe5012dbc61b1e2ce0404710ce40c759a889",
+    "sourceKind": "working-tree",
+    "root": ".",
+    "url": "https://github.com/holdyounger/session-tiler.git",
+    "language": "ts",
+    "adapter": "typescript@5.9.3",
+    "adapterRevision": 30,
+    "snapshotId": "b3ba40c41385632b48ab0f0eddc367945483ede83724d25e36770feb0073c4df"
+  },
+  "rules": [
+    "coupling/import-cycle",
+    "coupling/cycle",
+    "coupling/hub",
+    "coupling/concentration",
+    "coupling/internal-leak",
+    "complexity/function"
+  ],
+  "summary": {
+    "errors": 0,
+    "warnings": 9,
+    "info": 3,
+    "suppressed": 0
+  },
+  "analysis": {
+    "analyzer": {
+      "name": "@archify/code-analysis",
+      "version": "0.1.0-dev.1"
+    },
+    "language": "ts",
+    "adapter": "typescript@5.9.3",
+    "adapterRevision": 30,
+    "configDigest": "84c732a1362d2dc09714b5416b0a47b9ea8b8f9c6cfe5e33473d4b4868eb4aac",
+    "ruleVersions": {
+      "complexity/function": 1,
+      "coupling/concentration": 1,
+      "coupling/cycle": 2,
+      "coupling/hub": 1,
+      "coupling/import-cycle": 3,
+      "coupling/internal-leak": 1
+    },
+    "tsProjects": [
+      {
+        "config": null,
+        "optionsDigest": "9167281fd736d5b33fbf5d47ebaf96e43bc05c1e45b269faf80a3020c23a13fd",
+        "files": [
+          "Docs/_engine/engine.js",
+          "Docs/preview/preview.js",
+          "tests/anim-switch-latency.test.ts",
+          "tests/ask-signal.test.ts",
+          "tests/demo-ssot.test.ts",
+          "tests/drag-manual.test.ts",
+          "tests/fixtures/v3-briefs.ts",
+          "tests/hotkey-balance.test.ts",
+          "tests/hotkey-boundary.test.ts",
+          "tests/hotkey.test.ts",
+          "tests/mask-anim.test.ts",
+          "tests/mask-bind.test.ts",
+          "tests/mask-follow.test.ts",
+          "tests/pane-match.test.ts",
+          "tests/prev-extract.test.ts",
+          "tests/session-icon.smoke.mjs",
+          "tests/session-state.test.ts",
+          "tests/user-rail.test.ts",
+          "tests/wait-fade.test.ts",
+          "vitest.config.ts"
+        ],
+        "members": [
+          "Docs/_engine/engine.js",
+          "Docs/preview/preview.js",
+          "src/ask-signal.ts",
+          "src/control-ui.ts",
+          "src/drag-manual.ts",
+          "src/engine.ts",
+          "src/hotkey.ts",
+          "src/pane-match.ts",
+          "src/prev-extract.ts",
+          "src/session-icon.ts",
+          "src/session-state.ts",
+          "src/user-rail.ts",
+          "src/wait-fade.ts",
+          "tests/anim-switch-latency.test.ts",
+          "tests/ask-signal.test.ts",
+          "tests/demo-ssot.test.ts",
+          "tests/drag-manual.test.ts",
+          "tests/fixtures/v3-briefs.ts",
+          "tests/hotkey-balance.test.ts",
+          "tests/hotkey-boundary.test.ts",
+          "tests/hotkey.test.ts",
+          "tests/mask-anim.test.ts",
+          "tests/mask-bind.test.ts",
+          "tests/mask-follow.test.ts",
+          "tests/pane-match.test.ts",
+          "tests/prev-extract.test.ts",
+          "tests/session-icon.smoke.mjs",
+          "tests/session-state.test.ts",
+          "tests/user-rail.test.ts",
+          "tests/wait-fade.test.ts",
+          "vitest.config.ts"
+        ],
+        "sdkIndex": 0,
+        "sdkVersion": "5.9.3"
+      },
+      {
+        "config": "tsconfig.json",
+        "optionsDigest": "869a41bfb990342ae731e0b604bb8a6e70b0b30484d4528f62e9f5fd1da597e0",
+        "selectionDigest": "753c91239449baf0ef3c679285e215a35a1cfdebfcf5033fcbf9e5705a3e282f",
+        "files": [
+          "src/ask-signal.ts",
+          "src/contract.ts",
+          "src/control-ui.ts",
+          "src/demo-engine.ts",
+          "src/drag-manual.ts",
+          "src/engine.ts",
+          "src/hotkey.ts",
+          "src/index.ts",
+          "src/pane-match.ts",
+          "src/prev-extract.ts",
+          "src/session-icon.ts",
+          "src/session-state.ts",
+          "src/user-rail.ts",
+          "src/wait-fade.ts"
+        ],
+        "members": [
+          "src/ask-signal.ts",
+          "src/contract.ts",
+          "src/control-ui.ts",
+          "src/demo-engine.ts",
+          "src/drag-manual.ts",
+          "src/engine.ts",
+          "src/hotkey.ts",
+          "src/index.ts",
+          "src/pane-match.ts",
+          "src/prev-extract.ts",
+          "src/session-icon.ts",
+          "src/session-state.ts",
+          "src/user-rail.ts",
+          "src/wait-fade.ts"
+        ],
+        "sdkIndex": 0,
+        "sdkVersion": "5.9.3"
+      }
+    ],
+    "tsSdks": [
+      {
+        "version": "5.9.3",
+        "source": "bundled",
+        "status": "fallback",
+        "packagePath": null
+      }
+    ],
+    "coverage": {
+      "files": 16,
+      "excludedRoles": [
+        "generated",
+        "test"
+      ],
+      "parseErrors": []
+    }
+  },
+  "diagnostics": [
+    {
+      "id": "COMP-19c4de6bdd9b",
+      "code": "complexity/function",
+      "dimension": "complexity",
+      "severity": "info",
+      "confidence": 1,
+      "message": "<anonymous>.<locals>.activeDescendants in Docs/_engine/engine.js has cyclomatic complexity 19 (40 lines). More independent paths make it harder to read and to test fully; this is a maintenance signal, not a defect.",
+      "subject": {
+        "file": "Docs/_engine/engine.js",
+        "function": "<anonymous>.<locals>.activeDescendants",
+        "line": 315,
+        "endLine": 354
+      },
+      "evidence": {
+        "threshold": {
+          "complexity": 15,
+          "nesting": 5
+        },
+        "thresholds": {
+          "info": {
+            "complexity": 15,
+            "nesting": 5
+          },
+          "warning": {
+            "complexity": 25,
+            "nesting": 6
+          }
+        },
+        "complexity": 19,
+        "nesting": 3,
+        "deepestLine": 331,
+        "length": 40
+      },
+      "supportedFixes": [
+        "start at the deepest nested block: extract it into a named helper with its own tests",
+        "replace long if/elif chains on one value with a lookup table or dispatch",
+        "return early for edge cases so the main path is not nested",
+        "if the branching is inherent, raise the threshold in the analysis config rather than splitting artificially"
+      ],
+      "evidenceDigest": {
+        "files": [
+          "Docs/_engine/engine.js"
+        ],
+        "lines": [
+          315,
+          354
+        ],
+        "sha256": "f287f66f7b2cf803c957d53a7d86a753edc008b42f81f1a9078f16714b62b9e6"
+      }
+    },
+    {
+      "id": "COMP-174df0268c5a",
+      "code": "complexity/function",
+      "dimension": "complexity",
+      "severity": "warning",
+      "confidence": 1,
+      "message": "<anonymous>.<locals>.maskStateOf in Docs/_engine/engine.js has cyclomatic complexity 59 (177 lines). More independent paths make it harder to read and to test fully; this is a maintenance signal, not a defect.",
+      "subject": {
+        "file": "Docs/_engine/engine.js",
+        "function": "<anonymous>.<locals>.maskStateOf",
+        "line": 119,
+        "endLine": 295
+      },
+      "evidence": {
+        "threshold": {
+          "complexity": 25,
+          "nesting": 6
+        },
+        "thresholds": {
+          "info": {
+            "complexity": 15,
+            "nesting": 5
+          },
+          "warning": {
+            "complexity": 25,
+            "nesting": 6
+          }
+        },
+        "complexity": 59,
+        "nesting": 2,
+        "deepestLine": 175,
+        "length": 177
+      },
+      "supportedFixes": [
+        "start at the deepest nested block: extract it into a named helper with its own tests",
+        "replace long if/elif chains on one value with a lookup table or dispatch",
+        "return early for edge cases so the main path is not nested",
+        "if the branching is inherent, raise the threshold in the analysis config rather than splitting artificially"
+      ],
+      "evidenceDigest": {
+        "files": [
+          "Docs/_engine/engine.js"
+        ],
+        "lines": [
+          119,
+          295
+        ],
+        "sha256": "a4122c4f5f8bb8c1819d5a58dc09945bad6e4bc47ad0aa3925b7a15b5070e165"
+      }
+    },
+    {
+      "id": "COMP-99622bceaa09",
+      "code": "complexity/function",
+      "dimension": "complexity",
+      "severity": "warning",
+      "confidence": 1,
+      "message": "<anonymous>.<locals>.mountSessionWall.<locals>.relayout in Docs/preview/preview.js has cyclomatic complexity 35 (93 lines). More independent paths make it harder to read and to test fully; this is a maintenance signal, not a defect.",
+      "subject": {
+        "file": "Docs/preview/preview.js",
+        "function": "<anonymous>.<locals>.mountSessionWall.<locals>.relayout",
+        "line": 466,
+        "endLine": 558
+      },
+      "evidence": {
+        "threshold": {
+          "complexity": 25,
+          "nesting": 6
+        },
+        "thresholds": {
+          "info": {
+            "complexity": 15,
+            "nesting": 5
+          },
+          "warning": {
+            "complexity": 25,
+            "nesting": 6
+          }
+        },
+        "complexity": 35,
+        "nesting": 2,
+        "deepestLine": 472,
+        "length": 93
+      },
+      "supportedFixes": [
+        "start at the deepest nested block: extract it into a named helper with its own tests",
+        "replace long if/elif chains on one value with a lookup table or dispatch",
+        "return early for edge cases so the main path is not nested",
+        "if the branching is inherent, raise the threshold in the analysis config rather than splitting artificially"
+      ],
+      "evidenceDigest": {
+        "files": [
+          "Docs/preview/preview.js"
+        ],
+        "lines": [
+          466,
+          558
+        ],
+        "sha256": "bd49140559cd6cd3cec5bd7f9e93d39765111ccaf938b79b143b21ccb3c63b8d"
+      }
+    },
+    {
+      "id": "COMP-95e1ef2b5249",
+      "code": "complexity/function",
+      "dimension": "complexity",
+      "severity": "warning",
+      "confidence": 1,
+      "message": "maskTick in src/control-ui.ts has cyclomatic complexity 36 (94 lines). More independent paths make it harder to read and to test fully; this is a maintenance signal, not a defect.",
+      "subject": {
+        "file": "src/control-ui.ts",
+        "function": "maskTick",
+        "line": 1563,
+        "endLine": 1656
+      },
+      "evidence": {
+        "threshold": {
+          "complexity": 25,
+          "nesting": 6
+        },
+        "thresholds": {
+          "info": {
+            "complexity": 15,
+            "nesting": 5
+          },
+          "warning": {
+            "complexity": 25,
+            "nesting": 6
+          }
+        },
+        "complexity": 36,
+        "nesting": 3,
+        "deepestLine": 1589,
+        "length": 94
+      },
+      "supportedFixes": [
+        "start at the deepest nested block: extract it into a named helper with its own tests",
+        "replace long if/elif chains on one value with a lookup table or dispatch",
+        "return early for edge cases so the main path is not nested",
+        "if the branching is inherent, raise the threshold in the analysis config rather than splitting artificially"
+      ],
+      "evidenceDigest": {
+        "files": [
+          "src/control-ui.ts"
+        ],
+        "lines": [
+          1563,
+          1656
+        ],
+        "sha256": "ef9d23dbcf69e54fd69e91f864488cf45a2b8051d2b1f9f63272a92bcddbf7a7"
+      }
+    },
+    {
+      "id": "COMP-0f937328b9c7",
+      "code": "complexity/function",
+      "dimension": "complexity",
+      "severity": "warning",
+      "confidence": 1,
+      "message": "mountSessionWall.<locals>.relayout in src/control-ui.ts has cyclomatic complexity 40 (110 lines). More independent paths make it harder to read and to test fully; this is a maintenance signal, not a defect.",
+      "subject": {
+        "file": "src/control-ui.ts",
+        "function": "mountSessionWall.<locals>.relayout",
+        "line": 652,
+        "endLine": 761
+      },
+      "evidence": {
+        "threshold": {
+          "complexity": 25,
+          "nesting": 6
+        },
+        "thresholds": {
+          "info": {
+            "complexity": 15,
+            "nesting": 5
+          },
+          "warning": {
+            "complexity": 25,
+            "nesting": 6
+          }
+        },
+        "complexity": 40,
+        "nesting": 2,
+        "deepestLine": 658,
+        "length": 110
+      },
+      "supportedFixes": [
+        "start at the deepest nested block: extract it into a named helper with its own tests",
+        "replace long if/elif chains on one value with a lookup table or dispatch",
+        "return early for edge cases so the main path is not nested",
+        "if the branching is inherent, raise the threshold in the analysis config rather than splitting artificially"
+      ],
+      "evidenceDigest": {
+        "files": [
+          "src/control-ui.ts"
+        ],
+        "lines": [
+          652,
+          761
+        ],
+        "sha256": "e5d1b8514dc8af1fb4a1b980033ed82a60a97f505948625bcba7d180d72c7092"
+      }
+    },
+    {
+      "id": "COMP-cd3b57b636b9",
+      "code": "complexity/function",
+      "dimension": "complexity",
+      "severity": "warning",
+      "confidence": 1,
+      "message": "mountSplitLayoutManager.<locals>.apply in src/control-ui.ts has cyclomatic complexity 25 (60 lines). More independent paths make it harder to read and to test fully; this is a maintenance signal, not a defect.",
+      "subject": {
+        "file": "src/control-ui.ts",
+        "function": "mountSplitLayoutManager.<locals>.apply",
+        "line": 935,
+        "endLine": 994
+      },
+      "evidence": {
+        "threshold": {
+          "complexity": 25,
+          "nesting": 6
+        },
+        "thresholds": {
+          "info": {
+            "complexity": 15,
+            "nesting": 5
+          },
+          "warning": {
+            "complexity": 25,
+            "nesting": 6
+          }
+        },
+        "complexity": 25,
+        "nesting": 2,
+        "deepestLine": 965,
+        "length": 60
+      },
+      "supportedFixes": [
+        "start at the deepest nested block: extract it into a named helper with its own tests",
+        "replace long if/elif chains on one value with a lookup table or dispatch",
+        "return early for edge cases so the main path is not nested",
+        "if the branching is inherent, raise the threshold in the analysis config rather than splitting artificially"
+      ],
+      "evidenceDigest": {
+        "files": [
+          "src/control-ui.ts"
+        ],
+        "lines": [
+          935,
+          994
+        ],
+        "sha256": "9324446f498a98cf7a270a2a1a7709a1aed097d53ef553787744e0d05210add2"
+      }
+    },
+    {
+      "id": "COMP-ffcfc165cc28",
+      "code": "complexity/function",
+      "dimension": "complexity",
+      "severity": "warning",
+      "confidence": 1,
+      "message": "renderMask in src/control-ui.ts has cyclomatic complexity 59 (128 lines). More independent paths make it harder to read and to test fully; this is a maintenance signal, not a defect.",
+      "subject": {
+        "file": "src/control-ui.ts",
+        "function": "renderMask",
+        "line": 1417,
+        "endLine": 1544
+      },
+      "evidence": {
+        "threshold": {
+          "complexity": 25,
+          "nesting": 6
+        },
+        "thresholds": {
+          "info": {
+            "complexity": 15,
+            "nesting": 5
+          },
+          "warning": {
+            "complexity": 25,
+            "nesting": 6
+          }
+        },
+        "complexity": 59,
+        "nesting": 4,
+        "deepestLine": 1473,
+        "length": 128
+      },
+      "supportedFixes": [
+        "start at the deepest nested block: extract it into a named helper with its own tests",
+        "replace long if/elif chains on one value with a lookup table or dispatch",
+        "return early for edge cases so the main path is not nested",
+        "if the branching is inherent, raise the threshold in the analysis config rather than splitting artificially"
+      ],
+      "evidenceDigest": {
+        "files": [
+          "src/control-ui.ts"
+        ],
+        "lines": [
+          1417,
+          1544
+        ],
+        "sha256": "e3bcef40120d8fcbbaf0a044458ee8c56ebcc1fc8c49089baf56cabd3b75f890"
+      }
+    },
+    {
+      "id": "COMP-d109f50bb5da",
+      "code": "complexity/function",
+      "dimension": "complexity",
+      "severity": "warning",
+      "confidence": 1,
+      "message": "maskStateOf in src/engine.ts has cyclomatic complexity 59 (87 lines). More independent paths make it harder to read and to test fully; this is a maintenance signal, not a defect.",
+      "subject": {
+        "file": "src/engine.ts",
+        "function": "maskStateOf",
+        "line": 255,
+        "endLine": 341
+      },
+      "evidence": {
+        "threshold": {
+          "complexity": 25,
+          "nesting": 6
+        },
+        "thresholds": {
+          "info": {
+            "complexity": 15,
+            "nesting": 5
+          },
+          "warning": {
+            "complexity": 25,
+            "nesting": 6
+          }
+        },
+        "complexity": 59,
+        "nesting": 2,
+        "deepestLine": 300,
+        "length": 87
+      },
+      "supportedFixes": [
+        "start at the deepest nested block: extract it into a named helper with its own tests",
+        "replace long if/elif chains on one value with a lookup table or dispatch",
+        "return early for edge cases so the main path is not nested",
+        "if the branching is inherent, raise the threshold in the analysis config rather than splitting artificially"
+      ],
+      "evidenceDigest": {
+        "files": [
+          "src/engine.ts"
+        ],
+        "lines": [
+          255,
+          341
+        ],
+        "sha256": "0d21348819bffb7ad60cad2a9bb6a922b096d025777606d6ddd4b9ee4713b8bf"
+      }
+    },
+    {
+      "id": "COMP-c788f2f703fe",
+      "code": "complexity/function",
+      "dimension": "complexity",
+      "severity": "info",
+      "confidence": 1,
+      "message": "assignByTitles in src/pane-match.ts has cyclomatic complexity 19 (45 lines). More independent paths make it harder to read and to test fully; this is a maintenance signal, not a defect.",
+      "subject": {
+        "file": "src/pane-match.ts",
+        "function": "assignByTitles",
+        "line": 90,
+        "endLine": 134
+      },
+      "evidence": {
+        "threshold": {
+          "complexity": 15,
+          "nesting": 5
+        },
+        "thresholds": {
+          "info": {
+            "complexity": 15,
+            "nesting": 5
+          },
+          "warning": {
+            "complexity": 25,
+            "nesting": 6
+          }
+        },
+        "complexity": 19,
+        "nesting": 2,
+        "deepestLine": 124,
+        "length": 45
+      },
+      "supportedFixes": [
+        "start at the deepest nested block: extract it into a named helper with its own tests",
+        "replace long if/elif chains on one value with a lookup table or dispatch",
+        "return early for edge cases so the main path is not nested",
+        "if the branching is inherent, raise the threshold in the analysis config rather than splitting artificially"
+      ],
+      "evidenceDigest": {
+        "files": [
+          "src/pane-match.ts"
+        ],
+        "lines": [
+          90,
+          134
+        ],
+        "sha256": "d9270763f272b5a33b223ac3e42737e4d7e11a3d41768c7f8e7591ffc707f63e"
+      }
+    },
+    {
+      "id": "COMP-7c99efbc8777",
+      "code": "complexity/function",
+      "dimension": "complexity",
+      "severity": "warning",
+      "confidence": 1,
+      "message": "extractPrevPoints in src/prev-extract.ts has cyclomatic complexity 25 (64 lines). More independent paths make it harder to read and to test fully; this is a maintenance signal, not a defect.",
+      "subject": {
+        "file": "src/prev-extract.ts",
+        "function": "extractPrevPoints",
+        "line": 243,
+        "endLine": 306
+      },
+      "evidence": {
+        "threshold": {
+          "complexity": 25,
+          "nesting": 6
+        },
+        "thresholds": {
+          "info": {
+            "complexity": 15,
+            "nesting": 5
+          },
+          "warning": {
+            "complexity": 25,
+            "nesting": 6
+          }
+        },
+        "complexity": 25,
+        "nesting": 3,
+        "deepestLine": 275,
+        "length": 64
+      },
+      "supportedFixes": [
+        "start at the deepest nested block: extract it into a named helper with its own tests",
+        "replace long if/elif chains on one value with a lookup table or dispatch",
+        "return early for edge cases so the main path is not nested",
+        "if the branching is inherent, raise the threshold in the analysis config rather than splitting artificially"
+      ],
+      "evidenceDigest": {
+        "files": [
+          "src/prev-extract.ts"
+        ],
+        "lines": [
+          243,
+          306
+        ],
+        "sha256": "498f1c613d92c79ac71197518e43b48aeb5bb17339dd03ccedab76aa83da941d"
+      }
+    },
+    {
+      "id": "COMP-5878f7f38815",
+      "code": "complexity/function",
+      "dimension": "complexity",
+      "severity": "info",
+      "confidence": 1,
+      "message": "activeDescendants in src/session-state.ts has cyclomatic complexity 19 (42 lines). More independent paths make it harder to read and to test fully; this is a maintenance signal, not a defect.",
+      "subject": {
+        "file": "src/session-state.ts",
+        "function": "activeDescendants",
+        "line": 44,
+        "endLine": 85
+      },
+      "evidence": {
+        "threshold": {
+          "complexity": 15,
+          "nesting": 5
+        },
+        "thresholds": {
+          "info": {
+            "complexity": 15,
+            "nesting": 5
+          },
+          "warning": {
+            "complexity": 25,
+            "nesting": 6
+          }
+        },
+        "complexity": 19,
+        "nesting": 3,
+        "deepestLine": 61,
+        "length": 42
+      },
+      "supportedFixes": [
+        "start at the deepest nested block: extract it into a named helper with its own tests",
+        "replace long if/elif chains on one value with a lookup table or dispatch",
+        "return early for edge cases so the main path is not nested",
+        "if the branching is inherent, raise the threshold in the analysis config rather than splitting artificially"
+      ],
+      "evidenceDigest": {
+        "files": [
+          "src/session-state.ts"
+        ],
+        "lines": [
+          44,
+          85
+        ],
+        "sha256": "4dd48b6ae70b57db5445e0cb6760902ef32055fb2185d771460680967e01bec2"
+      }
+    },
+    {
+      "id": "COUP-107faa5995e9",
+      "code": "coupling/concentration",
+      "dimension": "coupling",
+      "severity": "warning",
+      "confidence": 1,
+      "message": "src/control-ui.ts is 2208 lines long (threshold 1500). A file this size is hard to review and to find things in; whether to split it depends on what it is responsible for.",
+      "subject": {
+        "file": "src/control-ui.ts"
+      },
+      "evidence": {
+        "reasons": [
+          "file"
+        ],
+        "loc": 2208,
+        "module": "src",
+        "threshold": {
+          "fileLines": 1500
+        }
+      },
+      "supportedFixes": [
+        "look for groups of functions that are used together and by the same callers; each group can become its own file",
+        "if the file is one cohesive unit (a generated-like table, one long algorithm), accept the finding with that reason"
+      ],
+      "evidenceDigest": {
+        "files": [
+          "src/control-ui.ts"
+        ],
+        "sha256": "1df27f1ab6a35ab95b73e88f29a21ac038132d1326b45851bea1ad4bba4680a5"
+      }
+    }
+  ]
+}

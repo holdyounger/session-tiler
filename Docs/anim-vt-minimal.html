@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>极简 View Transitions 测试（浏览器默认动画，零自定义）</title>
+<!--
+  anim-vt-minimal（2026-12-07 · sess:9443）
+  与上一次 A/B demo 的区别：完全使用浏览器默认 VT 动画（旧隐去/新浮现 + 位置形变），
+  不写任何 ::view-transition 自定义 CSS——排除实现瑕疵。
+  测法：点卡片 → 卡片应「滑」到对面位置并变尺寸。连点 5 次观察是否每次都丝滑。
+-->
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font: 15px/1.7 system-ui, "Segoe UI", sans-serif; background: #14161a; color: #e4e6ea; padding: 24px; }
+  h1 { font-size: 16px; margin-bottom: 6px; }
+  .sub { color: #9aa0aa; font-size: 13px; margin-bottom: 16px; }
+  .arena { position: relative; height: 300px; border: 1px dashed #343945; border-radius: 12px; margin-bottom: 14px; }
+  .card { position: absolute; top: 40px; left: 40px; width: 220px; height: 200px; background: linear-gradient(135deg, #2d5bd7, #4f8cff); border-radius: 14px; display: flex; flex-direction: column; justify-content: center; padding: 20px; cursor: pointer; user-select: none; }
+  .card.moved { top: 40px; left: calc(100% - 260px); width: 340px; height: 220px; }
+  .card b { font-size: 18px; margin-bottom: 6px; }
+  .card span { font-size: 12px; opacity: .85; }
+  .row { display: flex; gap: 12px; align-items: center; }
+  button { padding: 7px 16px; border-radius: 8px; border: 1px solid #3a3f48; background: #1d2027; color: #e4e6ea; cursor: pointer; font: inherit; }
+  button.on { background: #2d5bd7; border-color: transparent; }
+  .stat { font-size: 12px; color: #9aa0aa; }
+  .hint { margin-top: 14px; font-size: 12px; color: #6c7480; }
+</style>
+</head>
+<body>
+  <h1>极简 View Transitions 测试</h1>
+  <div class="sub">点下方蓝色卡片（或「切换」按钮）：卡片应<b>丝滑滑动</b>到右侧并变大，再点滑回来。连点 5 次，盯中间过程。</div>
+  <div class="arena">
+    <div class="card" id="card"><b>View Transition</b><span>浏览器默认动画 · 零自定义 CSS</span></div>
+  </div>
+  <div class="row">
+    <button id="toggle">切换</button>
+    <button id="freeze">⚡ 冻结 400ms（可选）</button>
+    <label class="stat"><input type="checkbox" id="useFreeze"> 每次切换时注入冻结</label>
+    <span class="stat" id="count">已切换 0 次</span>
+  </div>
+  <div class="hint">判读：①不勾冻结连点 5 次——丝滑 = VT 路线在你机器上成立；卡/跳变 = VT 路线不成立。②勾上冻结再点——合成器动画应基本不受主线程冻结影响。</div>
+<script>
+(() => {
+  const card = document.getElementById("card");
+  const countEl = document.getElementById("count");
+  let moved = false, n = 0;
+  const apply = () => {
+    card.classList.toggle("moved", moved);
+    countEl.textContent = "已切换 " + (++n) + " 次";
+    if (document.getElementById("useFreeze").checked) {
+      const t0 = performance.now(); while (performance.now() - t0 < 400) {}
+    }
+  };
+  const doSwitch = () => {
+    moved = !moved;
+    if (document.startViewTransition) document.startViewTransition(apply);
+    else apply();
+  };
+  card.onclick = doSwitch;
+  document.getElementById("toggle").onclick = doSwitch;
+  document.getElementById("freeze").onclick = () => { const t0 = performance.now(); while (performance.now() - t0 < 400) {} };
+})();
+</script>
+</body>
+</html>

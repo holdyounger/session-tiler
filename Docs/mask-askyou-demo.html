@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>mask-askyou · 蒙版「需要你决策」状态多方案 demo V1 · REQ-20261207</title>
+<style>
+  /* 同族视觉基座：对齐 idle-mask-compress-demo v4 色板 */
+  :root {
+    --bg: #121418; --panel: #1b1e24; --panel2: #22262e; --panel-hover: #1e222a;
+    --border: rgba(231,233,238,.08); --border-strong: rgba(231,233,238,.16);
+    --text: #e4e6ea; --muted: rgba(228,230,234,.52); --faint: rgba(228,230,234,.34);
+    --accent: #4f8cff; --accent-dim: rgba(79,140,255,.14);
+    --green: #4caf50; --green-dim: rgba(76,175,80,.14);
+    --warn: #ffb74d; --warn-dim: rgba(255,183,77,.14);
+    --red: #ef5350;
+    /* 方案色：askyou 紫 / 方案C 琥珀 */
+    --ask: #ab47bc; --ask-dim: rgba(171,71,188,.16); --ask-text: #d8aedf;
+    --amber: #ff9800; --amber-dim: rgba(255,152,0,.16); --amber-text: #ffd9a0;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+    --ease: cubic-bezier(.22,.8,.3,1);
+    --t-fast: 150ms; --t-fade: 220ms;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 13.5px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  header { padding: 14px 20px 10px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  header h1 { margin: 0 0 4px; font-size: 1.05em; font-weight: 600; }
+  header .sub { color: var(--muted); font-size: .78em; }
+  header .ver { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 4px;
+    background: var(--accent-dim); color: #aecbff; font-family: var(--mono); font-size: .8em; }
+  /* V2：环境检测横幅（提示 V1 动画不可见的两个原因之一） */
+  .diag { margin-top: 8px; display: flex; align-items: center; gap: 8px; padding: 7px 12px;
+    border-radius: 8px; border: 1px solid rgba(255,183,77,.3); background: rgba(255,183,77,.08);
+    font-size: .78em; color: var(--muted); }
+  .diag .ddot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+  .diag.ok { border-color: rgba(76,175,80,.3); background: rgba(76,175,80,.07); }
+  .diag.ok .ddot { background: var(--green); }
+
+  /* ---- 版本/方案区块：横幅 + 独立内容，id 前缀防冲突 ---- */
+  .block { margin: 18px 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); overflow: hidden; }
+  .banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel2); }
+  .banner .tag { flex: none; padding: 2px 10px; border-radius: 5px; font-family: var(--mono);
+    font-size: .8em; font-weight: 600; letter-spacing: .3px; }
+  .banner .tag.base { background: rgba(228,230,234,.08); color: var(--muted); }
+  .banner .tag.a { background: var(--ask-dim); color: var(--ask-text); }
+  .banner .tag.b { background: var(--ask-dim); color: var(--ask-text); }
+  .banner .tag.c { background: var(--amber-dim); color: var(--amber-text); }
+  .banner .tag.d { background: var(--accent-dim); color: #aecbff; }
+  .banner .desc { color: var(--muted); font-size: .8em; }
+  .banner .ctrl { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .banner button { padding: 3px 12px; border-radius: 6px; border: 1px solid var(--border-strong);
+    background: transparent; color: inherit; font: inherit; font-size: .8em; cursor: pointer;
+    transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
+  .banner button:hover { border-color: var(--accent); }
+  .banner button.on { background: var(--accent-dim); border-color: rgba(79,140,255,.4); color: #aecbff; }
+  .banner .tick { font-family: var(--mono); font-size: .74em; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 2px 8px; min-width: 52px; text-align: center; }
+  .stage { display: flex; gap: 14px; flex-wrap: wrap; padding: 16px; align-items: stretch; }
+  .note { padding: 0 16px 14px; color: var(--muted); font-size: .8em; }
+  .note b { color: var(--text); font-weight: 600; }
+
+  /* ---- 模拟窗格 + 蒙版卡（结构镜像 src/control-ui.ts renderMask）---- */
+  .pane { position: relative; width: 300px; min-height: 190px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--panel); overflow: hidden;
+    transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
+  .phead { display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+    border-bottom: 1px solid var(--border); background: var(--panel2); min-height: 32px; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: rgba(228,230,234,.22); }
+  .pname { flex: 1; min-width: 0; font-size: .84em; font-weight: 500;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hk { flex: none; font-family: var(--mono); font-size: .62em; color: var(--faint);
+    padding: 1px 6px; border: 1px solid var(--border); border-radius: 4px; }
+  .msgs { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .msg { max-width: 92%; padding: 4px 10px; border-radius: 8px; background: var(--panel2); font-size: .8em; }
+  .msg.user { align-self: flex-end; background: rgba(79,140,255,.18); font-size: 12px; }
+
+  .pmask { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column;
+    pointer-events: none; overflow: hidden; padding-bottom: 6px;
+    background: linear-gradient(180deg, var(--veil-hi) 0%, var(--veil-mid) 16%, var(--veil-mid) 60%, var(--veil-lo) 88%, var(--veil-lo) 100%); }
+  .pmask::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--state-strip); }
+  .pm-row { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 5px 8px; }
+  .pm-name { flex: 1; min-width: 0; font-size: 11px; font-weight: 500; color: rgba(228,230,234,.92);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pm-badges { display: flex; gap: 4px; flex: none; }
+  .badge { flex: none; font-size: .64em; padding: 2px 6px; border-radius: 4px;
+    background: rgba(228,230,234,.07); color: var(--muted); }
+  .pm-ntitle { margin: 4px 8px 0 22px; font-size: 12.5px; font-weight: 600; color: rgba(228,230,234,.9); }
+  .pm-nbody { margin: 5px 8px 0 22px; font-size: 10.5px; line-height: 1.45; color: var(--muted);
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .pm-opts { display: flex; gap: 5px; margin: 7px 8px 0 22px; }
+  .pm-opts .opt { font-size: .64em; padding: 2px 9px; border-radius: 9px;
+    border: 1px solid var(--border-strong); color: var(--muted); background: rgba(228,230,234,.04); }
+  .pm-nmeta { margin: 2px 8px 0 22px; font-family: var(--mono); font-size: 9.5px; color: var(--muted);
+    font-variant-numeric: tabular-nums; }
+  .pm-bar { margin: 5px 10px 0 22px; height: 3px; border-radius: 2px; background: rgba(228,230,234,.06); overflow: hidden; }
+  .pm-bar i { display: block; height: 100%; border-radius: 2px; background: var(--faint); }
+  .pm-naction { margin: 4px 8px 0 22px; font-size: 10px; color: var(--faint); }
+
+  /* ---- 现网状态色（基线/对比卡用，与 src 同值）---- */
+  .pane[data-state="work"] { --veil-hi: rgba(23,31,27,.60); --veil-mid: rgba(14,22,18,.78); --veil-lo: rgba(14,22,18,.16); --state-strip: rgba(76,175,80,.50); }
+  .pane[data-state="work"] .dot { background: var(--green); }
+  .pane[data-state="waityou"] { --veil-hi: rgba(33,28,20,.60); --veil-mid: rgba(26,21,13,.78); --veil-lo: rgba(26,21,13,.16); --state-strip: rgba(255,183,77,.45); }
+  .pane[data-state="waityou"] .dot { background: var(--warn); }
+  .pane[data-state="waityou"] .pm-ntitle { color: rgba(255,217,160,.9); }
+
+  /* ---- 方案A/B：askyou 紫 ---- */
+  .pane[data-state="askyou"] { --veil-hi: rgba(30,22,36,.60); --veil-mid: rgba(24,17,29,.78); --veil-lo: rgba(24,17,29,.16); --state-strip: rgba(171,71,188,.62); }
+  .pane[data-state="askyou"] .dot { background: var(--ask); }
+  .pane[data-state="askyou"] .pm-ntitle { color: var(--ask-text); }
+  .pane[data-state="askyou"] .badge.ask { background: var(--ask-dim); color: var(--ask-text); }
+  .pane[data-state="askyou"] .pm-opts .opt { border-color: rgba(171,71,188,.35); color: var(--ask-text); }
+  .pane[data-state="askyou"] .pm-bar i { background: var(--ask); }
+  .pane[data-state="askyou"] .pm-naction { color: rgba(216,174,223,.75); }
+
+  /* 方案A：呼吸脉冲（可开关；prefers-reduced-motion 下默认关） */
+  .pane.breath .dot { animation: maBreath 2s var(--ease) infinite; }
+  .pane.breath::before { content: ""; position: absolute; inset: -1px; z-index: 6; pointer-events: none;
+    border-radius: 10px; border: 1px solid rgba(171,71,188,.4); animation: maGlow 2s var(--ease) infinite; }
+  @keyframes maBreath { 50% { opacity: .35; box-shadow: 0 0 0 4px rgba(171,71,188,.15); } }
+  @keyframes maGlow { 50% { border-color: rgba(171,71,188,.08); } }
+  @media (prefers-reduced-motion: reduce) { .pane.breath .dot, .pane.breath::before { animation: none; } }
+
+  /* 方案B：静态高亮——无动画，外圈静态描边 + 顶条加粗 */
+  .pane.static-hl { border-color: rgba(171,71,188,.55); box-shadow: 0 0 0 1.5px rgba(171,71,188,.22); }
+  .pane.static-hl .pmask::before { height: 3px; }
+
+  /* ---- 方案C：琥珀强化（不新增色相族）---- */
+  .pane[data-state="askyou-amber"] { --veil-hi: rgba(36,26,14,.60); --veil-mid: rgba(29,21,11,.78); --veil-lo: rgba(29,21,11,.16); --state-strip: rgba(255,152,0,.75); }
+  .pane[data-state="askyou-amber"] .dot { background: var(--amber); }
+  .pane[data-state="askyou-amber"] .pm-ntitle { color: var(--amber-text); }
+  .pane[data-state="askyou-amber"] .badge.ask { background: var(--amber-dim); color: var(--amber-text); }
+  .pane[data-state="askyou-amber"] .pm-opts .opt { border-color: rgba(255,152,0,.4); color: var(--amber-text); }
+  .pane[data-state="askyou-amber"] .pm-bar i { background: var(--amber); }
+  .pane[data-state="askyou-amber"] .pmask::before { height: 3px; }
+  .pane[data-state="askyou-amber"] { border-color: rgba(255,152,0,.4); box-shadow: 0 0 0 1px rgba(255,152,0,.15); }
+
+  /* ---- 方案D：聚合提示条 ---- */
+  .aggbar { position: sticky; top: 0; z-index: 9; margin: 0 16px 12px; display: flex; align-items: center; gap: 10px;
+    padding: 7px 14px; border-radius: 8px; border: 1px solid rgba(171,71,188,.35);
+    background: rgba(24,17,29,.92); font-size: .82em; }
+  .aggbar .ico { flex: none; display: inline-flex; align-items: center; }
+  .aggbar .agg-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ask); }
+  .aggbar .keys { margin-left: auto; display: flex; gap: 6px; }
+  .aggbar .keys button { font: inherit; font-size: .78em; font-family: var(--mono); padding: 2px 10px;
+    border-radius: 6px; border: 1px solid rgba(171,71,188,.35); background: transparent; color: var(--ask-text); cursor: pointer; }
+  .aggbar .keys button:hover { background: var(--ask-dim); }
+  .pane.flash { border-color: rgba(171,71,188,.8) !important; box-shadow: 0 0 0 2px rgba(171,71,188,.3); }
+
+  /* ═════ V2（2026-12-08）：动画强化——修复「看不到动画」 ═════
+     V2.1（14:2x）：动画改用 Web Animations API（JS）驱动——不受系统「减弱动态效果」禁用；
+     CSS 动画降级保留（无 WAAPI 环境回退）。动效只挂「需要你决策」活状态，其余 chrome 安静 */
+  .pane.v2 .phead .dot { background: var(--ask); }
+  /* V2.2（14:4x）：ping 环原在真实窗格头、被结霜蒙版罩死（小M 三报「全无」的真因，截图实证）。
+     现把 dot+环搬进蒙版头行（与生产 st-pm-dot 同位），环加粗放大 */
+  .pm-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: rgba(228,230,234,.22); }
+  .pane.v2-ping .pmask .pm-dot { position: relative; background: var(--ask); box-shadow: 0 0 6px var(--ask); }
+  .pane.v2-ping .pmask .pm-dot .ring { position: absolute; inset: -3px; border-radius: 50%;
+    border: 2px solid var(--ask); opacity: 0; }
+  .pane.v2-ping .pmask .pm-dot .ring.cssanim { animation: maPing 1.6s cubic-bezier(.22,.8,.3,1) infinite; }
+  @keyframes maPing { 0% { transform: scale(.5); opacity: .95; } 70% { opacity: .35; } 100% { transform: scale(3.5); opacity: 0; } }
+  /* V2-B 顶条扫掠：pmask 内真实 sweepbar 元素 */
+  .pane.v2-sweep .pmask .sweepbar { position: absolute; top: 0; left: 0; height: 2px; width: 64px;
+    background: linear-gradient(90deg, transparent, var(--ask), transparent); opacity: 0; }
+  .pane.v2-sweep .pmask .sweepbar.cssanim { animation: maSweep 2.4s cubic-bezier(.22,.8,.3,1) infinite; }
+  @keyframes maSweep { 0% { transform: translateX(-70px); } 55%, 100% { transform: translateX(310px); } }
+  /* V2-C 底色呼吸：veilfx 真实元素（已选定方案） */
+  .pane.v2-veil .veilfx { position: absolute; inset: 0; background: var(--ask); opacity: .06; pointer-events: none; }
+  .pane.v2-veil .veilfx.cssanim { animation: maVeil 2.8s ease-in-out infinite; }
+  @keyframes maVeil { 0%, 100% { opacity: .06; } 50% { opacity: .32; } }
+
+  /* ---- 尾部对比表 ---- */
+  footer { margin: 8px 20px 26px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+  footer h2 { margin: 0 0 10px; font-size: .95em; }
+  table { border-collapse: collapse; width: 100%; font-size: .8em; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; }
+  td.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>mask-askyou · 蒙版「需要你决策」状态多方案 demo<span class="ver">V1 · 2026-12-07 → V2 · 2026-12-08</span></h1>
+  <div class="sub">背景：挂 ask_user 选项 / exec 审批的会话，蒙版现有状态挑不出来（waityou 是兜底推断）。方案分析见 <a href="mask-askyou-proposal.md">mask-askyou-proposal.md</a> · 基座对齐 idle-mask-compress-demo v4 色板 · V1 区块留档可对照，<b>动画审核看 V2 区块</b></div>
+  <div class="diag" id="ma-diag"><span class="ddot"></span><span id="ma-diag-text">检测中…</span></div>
+</header>
+
+<!-- ═══════════ 基线：现网形态 ═══════════ -->
+<section class="block" id="ma0">
+  <div class="banner">
+    <span class="tag base">mask-askyou 基线（现网形态）</span>
+    <span class="desc">现有六态的呈现：工作中（绿）与等你输入（橙）——挂着选项的窗格混在两者里，挑不出</span>
+  </div>
+  <div class="stage">
+    <div class="pane" data-state="work" id="ma0-p1">
+      <div class="phead"><span class="dot"></span><span class="pname">ClipSense 重构</span><span class="hk">Ctrl+Alt+2</span></div>
+      <div class="msgs"><div class="msg user">跑一下全量测试</div><div class="msg">好的，正在执行 npm test…</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">ClipSense 重构</span><span class="pm-badges"><span class="badge">子任务 3</span></span></div>
+        <div class="pm-ntitle">正在执行任务</div>
+        <div class="pm-nbody">npm test 全量回归中…（activitySummary 实时摘要）</div>
+        <div class="pm-nmeta">已跑 2 分</div>
+        <div class="pm-bar"><i style="width:20%"></i></div>
+      </div>
+    </div>
+    <div class="pane" data-state="waityou" id="ma0-p2">
+      <div class="phead"><span class="dot"></span><span class="pname">周报整理</span><span class="hk">Ctrl+Alt+4</span></div>
+      <div class="msgs"><div class="msg user">把本周记录汇总一下</div><div class="msg">汇总好了，共 14 条，已按主题分组。</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">周报整理</span></div>
+        <div class="pm-ntitle">停在你这里</div>
+        <div class="pm-nbody">汇总好了，共 14 条，已按主题分组。</div>
+        <div class="pm-nmeta">已等 26 分</div>
+        <div class="pm-bar"><i style="width:86%"></i></div>
+        <div class="pm-naction">普通答完，不急</div>
+      </div>
+    </div>
+    <div class="pane" data-state="waityou" id="ma0-p3">
+      <div class="phead"><span class="dot"></span><span class="pname">布局动画方案</span><span class="hk">Ctrl+Alt+5</span></div>
+      <div class="msgs"><div class="msg user">曲线怎么选？</div><div class="msg">有三种候选，需要你拍板 → 选项卡片已挂出</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">布局动画方案</span></div>
+        <div class="pm-ntitle">停在你这里</div>
+        <div class="pm-nbody">有三种候选，需要你拍板（实际挂着 3 个选项的 ask_user 卡）</div>
+        <div class="pm-nmeta">已等 3 分</div>
+        <div class="pm-bar"><i style="width:10%"></i></div>
+        <div class="pm-naction">← 现网把这张也显示成普通橙：分不出来</div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>盲区：</b>右边两张卡在现网完全同形（橙 waityou）。若 ask_user 挂起时名册仍报 running，左一的绿色「工作中」也会混入——三个方向都不指向「需要你选」。</div>
+</section>
+
+<!-- ═══════════ 方案A：紫 · 呼吸 ═══════════ -->
+<section class="block" id="ma1">
+  <div class="banner">
+    <span class="tag a">mask-askyou 方案A · 紫 · 呼吸脉冲</span>
+    <span class="desc">新增 askyou 态：紫 #ab47bc，优先级 err 之后 work 之前；dot 呼吸 + 外圈呼吸描边，页面唯一循环动画</span>
+    <span class="ctrl"><button id="ma1-tgl" class="on">呼吸 开</button></span>
+  </div>
+  <div class="stage">
+    <div class="pane breath" data-state="askyou" id="ma1-p1">
+      <div class="phead"><span class="dot"></span><span class="pname">布局动画方案</span><span class="hk">Ctrl+Alt+5</span></div>
+      <div class="msgs"><div class="msg user">曲线怎么选？</div><div class="msg">需要你拍板 → 选项卡片已挂出</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">布局动画方案</span><span class="pm-badges"><span class="badge ask">待选择</span></span></div>
+        <div class="pm-ntitle">等你选择</div>
+        <div class="pm-nbody">三种动画曲线候选：A 柔和 320ms / B 利落 200ms / C 跟手零缓冲，选哪个？</div>
+        <div class="pm-opts"><span class="opt">A 柔和</span><span class="opt">B 利落</span><span class="opt">C 跟手</span></div>
+        <div class="pm-nmeta">已等 3 分</div>
+        <div class="pm-bar"><i style="width:10%"></i></div>
+        <div class="pm-naction">点击去选择 →</div>
+      </div>
+    </div>
+    <div class="pane" data-state="waityou" id="ma1-p2">
+      <div class="phead"><span class="dot"></span><span class="pname">周报整理</span><span class="hk">Ctrl+Alt+4</span></div>
+      <div class="msgs"><div class="msg">汇总好了，共 14 条。</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">周报整理</span></div>
+        <div class="pm-ntitle">停在你这里</div>
+        <div class="pm-nbody">汇总好了，共 14 条，已按主题分组。</div>
+        <div class="pm-nmeta">已等 26 分</div>
+        <div class="pm-bar"><i style="width:86%"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>口径：</b>普通 waityou（右）保持橙色静态不变；askyou（左）紫色 + 呼吸——扫一眼即锁定。呼吸为反模式清单的唯一例外申请，prefers-reduced-motion 自动关闭。<br><b>V2 备注（2026-12-08）：</b>V1 呼吸实际过弱（8px 圆点透明度脉动 + 1px 描边，暗底下几乎不可察觉），已由下方 V2 区块强化——动画审核请直接看 V2。</div>
+</section>
+
+<!-- ═══════════ 方案B：紫 · 静态高亮 ═══════════ -->
+<section class="block" id="ma2">
+  <div class="banner">
+    <span class="tag b">mask-askyou 方案B · 紫 · 静态高亮</span>
+    <span class="desc">同紫色相，零动画：静态外圈描边 + 顶条 3px 加粗——不破反模式清单</span>
+  </div>
+  <div class="stage">
+    <div class="pane static-hl" data-state="askyou" id="ma2-p1">
+      <div class="phead"><span class="dot"></span><span class="pname">布局动画方案</span><span class="hk">Ctrl+Alt+5</span></div>
+      <div class="msgs"><div class="msg">需要你拍板 → 选项卡片已挂出</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">布局动画方案</span><span class="pm-badges"><span class="badge ask">待选择</span></span></div>
+        <div class="pm-ntitle">等你选择</div>
+        <div class="pm-nbody">三种动画曲线候选：A 柔和 320ms / B 利落 200ms / C 跟手零缓冲，选哪个？</div>
+        <div class="pm-opts"><span class="opt">A 柔和</span><span class="opt">B 利落</span><span class="opt">C 跟手</span></div>
+        <div class="pm-nmeta">已等 3 分</div>
+        <div class="pm-bar"><i style="width:10%"></i></div>
+        <div class="pm-naction">点击去选择 →</div>
+      </div>
+    </div>
+    <div class="pane" data-state="waityou" id="ma2-p2">
+      <div class="phead"><span class="dot"></span><span class="pname">周报整理</span><span class="hk">Ctrl+Alt+4</span></div>
+      <div class="msgs"><div class="msg">汇总好了，共 14 条。</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">周报整理</span></div>
+        <div class="pm-ntitle">停在你这里</div>
+        <div class="pm-nbody">汇总好了，共 14 条，已按主题分组。</div>
+        <div class="pm-nmeta">已等 26 分</div>
+        <div class="pm-bar"><i style="width:86%"></i></div>
+      </div>
+    </div>
+    <div class="pane" data-state="err" id="ma2-p3">
+      <div class="phead"><span class="dot"></span><span class="pname">CI 排障</span><span class="hk">Ctrl+Alt+6</span></div>
+      <div class="msgs"><div class="msg">构建失败，退出码 1</div></div>
+      <div class="pmask" style="--veil-hi:rgba(38,22,22,.60);--veil-mid:rgba(30,16,16,.78);--veil-lo:rgba(30,16,16,.16);--state-strip:rgba(239,83,80,.55)">
+        <div class="pm-row"><span class="pm-name">CI 排障</span></div>
+        <div class="pm-ntitle" style="color:#ff9e97">任务执行失败</div>
+        <div class="pm-nbody">build:ts 退出码 1，2 个 TS2345…</div>
+        <div class="pm-nmeta">已失败 41 分</div>
+        <div class="pm-bar"><i style="width:100%;background:#ef5350"></i></div>
+        <div class="pm-naction" style="color:rgba(255,158,151,.75)">点击查看出错现场 →</div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>口径：</b>静态描边区分度依赖边界可见性——窗格特别小（compact 档）时可能弱于方案A；红色 err 卡（右）并列展示优先级共存观感。</div>
+</section>
+
+<!-- ═══════════ 方案C：琥珀强化 ═══════════ -->
+<section class="block" id="ma3">
+  <div class="banner">
+    <span class="tag c">mask-askyou 方案C · 琥珀强化（不新增色相）</span>
+    <span class="desc">沿用橙族加深：琥珀 #ff9800 + 徽标「待选择」+ 顶条 3px；普通 waityou 降为浅橙弱化</span>
+  </div>
+  <div class="stage">
+    <div class="pane" data-state="askyou-amber" id="ma3-p1">
+      <div class="phead"><span class="dot"></span><span class="pname">布局动画方案</span><span class="hk">Ctrl+Alt+5</span></div>
+      <div class="msgs"><div class="msg">需要你拍板 → 选项卡片已挂出</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">布局动画方案</span><span class="pm-badges"><span class="badge ask">待选择</span></span></div>
+        <div class="pm-ntitle">等你选择</div>
+        <div class="pm-nbody">三种动画曲线候选：A 柔和 320ms / B 利落 200ms / C 跟手零缓冲，选哪个？</div>
+        <div class="pm-opts"><span class="opt">A 柔和</span><span class="opt">B 利落</span><span class="opt">C 跟手</span></div>
+        <div class="pm-nmeta">已等 3 分</div>
+        <div class="pm-bar"><i style="width:10%"></i></div>
+        <div class="pm-naction">点击去选择 →</div>
+      </div>
+    </div>
+    <div class="pane" data-state="waityou" id="ma3-p2">
+      <div class="phead"><span class="dot"></span><span class="pname">周报整理</span><span class="hk">Ctrl+Alt+4</span></div>
+      <div class="msgs"><div class="msg">汇总好了，共 14 条。</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">周报整理</span></div>
+        <div class="pm-ntitle">停在你这里</div>
+        <div class="pm-nbody">汇总好了，共 14 条，已按主题分组。</div>
+        <div class="pm-nmeta">已等 26 分</div>
+        <div class="pm-bar"><i style="width:86%"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>口径：</b>不占新色相、改动最小；代价是与 waityou 同族近邻，强依赖「徽标 + 饱和度差」做区分——窄条 compact 档徽标放不下时区分度打折。</div>
+</section>
+
+<!-- ═══════════ 方案D：聚合提示（叠加层） ═══════════ -->
+<section class="block" id="ma4">
+  <div class="banner">
+    <span class="tag d">mask-askyou 方案D · 聚合提示（叠加层，可与 A/B/C 叠加）</span>
+    <span class="desc">页面顶部聚合条「N 个会话等你决策」+ 快捷键直跳；窗格形态沿用方案A紫色</span>
+    <span class="ctrl"><button id="ma4-tgl" class="on">聚合条 显示</button></span>
+  </div>
+  <div class="aggbar" id="ma4-agg">
+    <span class="ico"><span class="agg-dot"></span></span><span>2 个会话等你决策</span>
+    <span class="keys">
+      <button data-target="ma4-p1">Ctrl+Alt+5 布局动画</button>
+      <button data-target="ma4-p3">Ctrl+Alt+6 索引方案</button>
+    </span>
+  </div>
+  <div class="stage">
+    <div class="pane breath" data-state="askyou" id="ma4-p1">
+      <div class="phead"><span class="dot"></span><span class="pname">布局动画方案</span><span class="hk">Ctrl+Alt+5</span></div>
+      <div class="msgs"><div class="msg">需要你拍板 → 选项卡片已挂出</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">布局动画方案</span><span class="pm-badges"><span class="badge ask">待选择</span></span></div>
+        <div class="pm-ntitle">等你选择</div>
+        <div class="pm-nbody">三种动画曲线候选，选哪个？</div>
+        <div class="pm-opts"><span class="opt">A 柔和</span><span class="opt">B 利落</span><span class="opt">C 跟手</span></div>
+        <div class="pm-nmeta">已等 3 分</div>
+        <div class="pm-bar"><i style="width:10%"></i></div>
+      </div>
+    </div>
+    <div class="pane" data-state="work" id="ma4-p2">
+      <div class="phead"><span class="dot"></span><span class="pname">ClipSense 重构</span><span class="hk">Ctrl+Alt+2</span></div>
+      <div class="msgs"><div class="msg">npm test 全量回归中…</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">ClipSense 重构</span><span class="pm-badges"><span class="badge">子任务 3</span></span></div>
+        <div class="pm-ntitle">正在执行任务</div>
+        <div class="pm-nbody">npm test 全量回归中…</div>
+        <div class="pm-nmeta">已跑 2 分</div>
+        <div class="pm-bar"><i style="width:20%"></i></div>
+      </div>
+    </div>
+    <div class="pane breath" data-state="askyou" id="ma4-p3">
+      <div class="phead"><span class="dot"></span><span class="pname">索引方案选型</span><span class="hk">Ctrl+Alt+6</span></div>
+      <div class="msgs"><div class="msg">审批卡已挂出</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">索引方案选型</span><span class="pm-badges"><span class="badge ask">待批准</span></span></div>
+        <div class="pm-ntitle">等你选择</div>
+        <div class="pm-nbody">exec 审批：rm -rf dist/ 请求批准执行（模拟审批卡）</div>
+        <div class="pm-opts"><span class="opt">/approve</span><span class="opt">拒绝</span></div>
+        <div class="pm-nmeta">已等 12 分</div>
+        <div class="pm-bar"><i style="width:40%"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>口径：</b>聚合条是叠加层，不替代窗格形态——A/B/C 任选其一做窗格，D 负责多窗格聚合引导；按钮模拟快捷键定位（真实实现定位到对应蒙版窗格并闪烁边框）。</div>
+</section>
+
+<!-- ═══════════ V2-A：雷达 ping ═══════════ -->
+<section class="block" id="ma5">
+  <div class="banner">
+    <span class="tag a">mask-askyou V2-A · 雷达 ping（推荐）</span>
+    <span class="desc">状态点发出单圈扩散环，1.6s/圈——直播中/录制同款语义；唯一动效元素，chrome 保持安静</span>
+    <span class="ctrl"><button class="replay" data-target="ma5-p1" data-cls="v2-ping">重播一次</button><span class="tick" id="ma5-tick" data-n="0">自检 −</span></span>
+  </div>
+  <div class="stage">
+    <div class="pane v2 v2-ping" data-state="askyou" id="ma5-p1">
+      <div class="phead"><span class="dot"></span><span class="pname">布局动画方案</span><span class="hk">Ctrl+Alt+5</span></div>
+      <div class="msgs"><div class="msg user">曲线怎么选？</div><div class="msg">需要你拍板 → 选项卡片已挂出</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-dot"><span class="ring"></span></span><span class="pm-name">布局动画方案</span><span class="pm-badges"><span class="badge ask">待选择</span></span></div>
+        <div class="pm-ntitle">等你选择</div>
+        <div class="pm-nbody">三种动画曲线候选：A 柔和 320ms / B 利落 200ms / C 跟手零缓冲，选哪个？</div>
+        <div class="pm-opts"><span class="opt">A 柔和</span><span class="opt">B 利落</span><span class="opt">C 跟手</span></div>
+        <div class="pm-nmeta">已等 3 分</div>
+        <div class="pm-bar"><i style="width:10%"></i></div>
+        <div class="pm-naction">点击去选择 →</div>
+      </div>
+    </div>
+    <div class="pane" data-state="waityou" id="ma5-p2">
+      <div class="phead"><span class="dot"></span><span class="pname">周报整理</span><span class="hk">Ctrl+Alt+4</span></div>
+      <div class="msgs"><div class="msg">汇总好了，共 14 条。</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">周报整理</span></div>
+        <div class="pm-ntitle">停在你这里</div>
+        <div class="pm-nbody">汇总好了，共 14 条，已按主题分组。</div>
+        <div class="pm-nmeta">已等 26 分</div>
+        <div class="pm-bar"><i style="width:86%"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>口径：</b>ping 集中在头部状态点，语义最准（这个会话活着、在等你）；弱点是注意力集中在角落而非整卡。与静态紫底、徽标「待选择」叠加构成完整方案。对比卡（右）为普通 waityou，无动效——验证区分度。</div>
+</section>
+
+<!-- ═══════════ V2-B：顶条扫掠 ═══════════ -->
+<section class="block" id="ma6">
+  <div class="banner">
+    <span class="tag b">mask-askyou V2-B · 顶条扫掠</span>
+    <span class="desc">顶部状态条上一段亮紫周期扫过，2.4s/趟——仪表扫掠语义，信号横贯整条顶边</span>
+    <span class="ctrl"><button class="replay" data-target="ma6-p1" data-cls="v2-sweep">重播一次</button></span>
+  </div>
+  <div class="stage">
+    <div class="pane v2 v2-sweep" data-state="askyou" id="ma6-p1">
+      <div class="phead"><span class="dot"></span><span class="pname">索引方案选型</span><span class="hk">Ctrl+Alt+6</span></div>
+      <div class="msgs"><div class="msg">审批卡已挂出</div></div>
+      <div class="pmask">
+        <span class="sweepbar"></span>
+        <div class="pm-row"><span class="pm-dot"></span><span class="pm-name">索引方案选型</span><span class="pm-badges"><span class="badge ask">待批准</span></span></div>
+        <div class="pm-ntitle">等你选择</div>
+        <div class="pm-nbody">exec 审批：rm -rf dist/ 请求批准执行（模拟审批卡）</div>
+        <div class="pm-opts"><span class="opt">/approve</span><span class="opt">拒绝</span></div>
+        <div class="pm-nmeta">已等 12 分</div>
+        <div class="pm-bar"><i style="width:40%"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>口径：</b>扫掠横贯整条顶边，横条窗格（st-h）与宽卡天然适配；弱点：窄竖条档（st-richv，宽&lt;220px）顶条仅 2px 高，扫掠可见性打折，该档建议回退 V2-A ping。</div>
+</section>
+
+<!-- ═══════════ V2-C：底色呼吸 ═══════════ -->
+<section class="block" id="ma7">
+  <div class="banner">
+    <span class="tag c">mask-askyou V2-C · 底色呼吸（已选定 · 2026-12-08）</span>
+    <span class="desc">整卡紫色 tint 缓慢起伏，2.8s/轮——field 级信号，任意小窗格都可见</span>
+    <span class="ctrl"><button class="replay" data-target="ma7-p1" data-cls="v2-veil">重播一次</button><span class="tick" id="ma7-tick" data-n="0">自检 −</span></span>
+  </div>
+  <div class="stage">
+    <div class="pane v2 v2-veil" data-state="askyou" id="ma7-p1">
+      <div class="phead"><span class="dot"></span><span class="pname">布局动画方案</span><span class="hk">Ctrl+Alt+5</span></div>
+      <div class="msgs"><div class="msg">需要你拍板 → 选项卡片已挂出</div></div>
+      <div class="pmask">
+        <div class="veilfx"></div>
+        <div class="pm-row"><span class="pm-dot"></span><span class="pm-name">布局动画方案</span><span class="pm-badges"><span class="badge ask">待选择</span></span></div>
+        <div class="pm-ntitle">等你选择</div>
+        <div class="pm-nbody">三种动画曲线候选，选哪个？</div>
+        <div class="pm-opts"><span class="opt">A 柔和</span><span class="opt">B 利落</span><span class="opt">C 跟手</span></div>
+        <div class="pm-nmeta">已等 3 分</div>
+        <div class="pm-bar"><i style="width:10%"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>口径：</b>整卡色彩起伏，任何形态档（compact/横条/竖条）都不丢失信号；弱点：视觉最重——多窗格同时 askyou 时整页会躁动，真实实现需限幅（多卡统一相位或降幅度）。</div>
+</section>
+
+<!-- ═══════════ V3：fresh 新会话态 ═══════════ -->
+<section class="block" id="ma8">
+  <div class="banner">
+    <span class="tag base">mask-askyou V3 · fresh 新会话态（R3 · 已合并主线 0182546）</span>
+    <span class="desc">/new 新建从未启动的会话不再误显「空闲会话」——中性灰「新会话 · 待开工」，无动效</span>
+  </div>
+  <div class="stage">
+    <div class="pane" data-state="idle" id="ma8-p1">
+      <div class="phead"><span class="dot"></span><span class="pname">新开调研窗</span><span class="hk">Ctrl+Alt+7</span></div>
+      <div class="msgs"></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">新开调研窗</span></div>
+        <div class="pm-ntitle">新会话</div>
+        <div class="pm-nmeta">已创建 刚刚</div>
+        <div class="pm-naction">发第一条消息启动 →</div>
+      </div>
+    </div>
+    <div class="pane" data-state="idle" id="ma8-p2">
+      <div class="phead"><span class="dot"></span><span class="pname">周报整理</span><span class="hk">Ctrl+Alt+4</span></div>
+      <div class="msgs"><div class="msg">汇总好了，共 14 条。</div></div>
+      <div class="pmask">
+        <div class="pm-row"><span class="pm-name">周报整理</span></div>
+        <div class="pm-ntitle">停在你这里</div>
+        <div class="pm-nbody">汇总好了，共 14 条，已按主题分组。</div>
+        <div class="pm-nmeta">已等 26 分</div>
+        <div class="pm-bar"><i style="width:86%"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="note"><b>口径：</b>判定=无助手输出且无消息预览（从未产生内容）；色板复用 idle 灰不新增色相，区分靠文案（「新会话 · 待开工」 vs 「停在你这里/空闲」）；有用户消息但无回复的罕见场景维持现状待真实样本。</div>
+</section>
+
+<footer>
+  <h2>mask-askyou 方案对比（V1 · 2026-12-07）</h2>
+  <table>
+    <tr><th>方案</th><th>色</th><th>动效</th><th>优先级口径</th><th>优点</th><th>代价 / 风险</th></tr>
+    <tr><td><span class="swatch" style="background:#ab47bc"></span>A 紫·呼吸</td><td class="mono">#ab47bc</td><td>dot+外圈 呼吸 2s</td><td>err &gt; askyou &gt; work</td><td>区分度最强，扫一眼锁定</td><td>循环动画破反模式清单（唯一例外申请）</td></tr>
+    <tr><td><span class="swatch" style="background:#ab47bc"></span>B 紫·静态</td><td class="mono">#ab47bc</td><td>无（静态描边+3px 顶条）</td><td>err &gt; askyou &gt; work</td><td>零动画，合规</td><td>compact 档描边区分度弱</td></tr>
+    <tr><td><span class="swatch" style="background:#ff9800"></span>C 琥珀强化</td><td class="mono">#ff9800</td><td>无</td><td>err &gt; askyou &gt; work</td><td>不新增色相，改动最小</td><td>与 waityou 同族，窄条档靠徽标区分（放不下则失效）</td></tr>
+    <tr><td><span class="swatch" style="background:#4f8cff"></span>D 聚合提示</td><td class="mono">叠加层</td><td>无（定位闪烁为单次）</td><td>不参与优先级</td><td>多窗格并发时聚合引导最强</td><td>单独用不解决单窗格识别，须与 A/B/C 叠加</td></tr>
+    <tr><td colspan="6" style="color:var(--faint)">V2 动画强化档（2026-12-08，替换 V1 呼吸）</td></tr>
+    <tr><td><span class="swatch" style="background:#ab47bc"></span>V2-A 雷达 ping</td><td class="mono">#ab47bc</td><td>状态点扩散环 1.6s/圈</td><td>err &gt; askyou &gt; work</td><td>语义最准、最克制，角落信号清晰</td><td>注意力集中在头部点，整卡存在感弱于 C</td></tr>
+    <tr><td><span class="swatch" style="background:#ab47bc"></span>V2-B 顶条扫掠</td><td class="mono">#ab47bc</td><td>顶条亮段扫过 2.4s/趟</td><td>err &gt; askyou &gt; work</td><td>横贯顶边，横条/宽卡适配好</td><td>窄竖条档顶条仅 2px，需回退 ping</td></tr>
+    <tr><td><span class="swatch" style="background:#ab47bc"></span>V2-C 底色呼吸</td><td class="mono">#ab47bc</td><td>整卡 tint 起伏 2.8s/轮</td><td>err &gt; askyou &gt; work</td><td>任意窗格形态都可见</td><td>视觉最重，多卡并发需限幅</td></tr>
+  </table>
+  <p style="color:var(--muted);font-size:.8em">生产状态（2026-12-08 15:1x）：askyou 已合并主线；动画形态经小M 拍板**进插件配置**——「askyou动效：呼吸 / 雷达」头部按钮二选一（默认呼吸，R2 d857457）；R3 fresh 新会话态已合并主线（0182546）。检测信号与降级边界见 <a href="mask-askyou-proposal.md">mask-askyou-proposal.md</a></p>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+  /* 方案A：呼吸开关（区块独立状态，id 前缀防冲突） */
+  var tgl = document.getElementById("ma1-tgl");
+  var paneA = document.getElementById("ma1-p1");
+  if (tgl && paneA) {
+    tgl.addEventListener("click", function () {
+      var on = paneA.classList.toggle("breath");
+      tgl.classList.toggle("on", on);
+      tgl.textContent = on ? "呼吸 开" : "呼吸 关";
+    });
+  }
+  /* 方案D：聚合条显隐 + 定位闪烁（单次 flash，600ms 回落） */
+  var agg = document.getElementById("ma4-agg");
+  var tgl4 = document.getElementById("ma4-tgl");
+  if (tgl4 && agg) {
+    tgl4.addEventListener("click", function () {
+      var show = agg.style.display !== "none";
+      agg.style.display = show ? "none" : "";
+      tgl4.classList.toggle("on", !show);
+      tgl4.textContent = show ? "聚合条 隐藏" : "聚合条 显示";
+    });
+  }
+  if (agg) {
+    agg.querySelectorAll(".keys button").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var target = document.getElementById(btn.getAttribute("data-target"));
+        if (!target) return;
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.classList.add("flash");
+        setTimeout(function () { target.classList.remove("flash"); }, 600);
+      });
+    });
+  }
+  /* V2.1：动画改用 Web Animations API 驱动——不受系统「减弱动态效果」禁用；
+     无 WAAPI 的环境回退 CSS 动画（.cssanim）。诊断横幅说明静止原因 */
+  var diag = document.getElementById("ma-diag");
+  var diagText = document.getElementById("ma-diag-text");
+  var mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function renderDiag() {
+    if (!diag || !diagText) return;
+    var waapiOk = Element.prototype.animate !== undefined;
+    diag.classList.toggle("ok", !mq.matches && waapiOk);
+    diagText.textContent = mq.matches
+      ? "检测到系统「减弱动态效果」开启——这正是 V1 CSS 动画和 ping 原版被禁到静止的原因。本页动画已改用 WAAPI 驱动、不受该设置影响；真实实现将遵循系统偏好（减弱动态时静态降级，紫色 tint 固定保持区分度）。"
+      : (waapiOk
+        ? "环境正常（WAAPI 可用）；V1 动画过弱（8px 圆点脉动 + 1px 描边）已强化为 ping / 扫掠 / 底色呼吸三档，全部 WAAPI 驱动保证播放。若仍静止请反馈浏览器型号。"
+        : "当前环境无 Web Animations API，已回退 CSS 动画。");
+  }
+  if (mq.addEventListener) mq.addEventListener("change", renderDiag);
+  else if (mq.addListener) mq.addListener(renderDiag);
+  renderDiag();
+
+  /* 三档动画统一由 WAAPI 驱动；重播 = cancel 后按指定轮数重放 */
+  var V2SPEC = {
+    "ma5-p1": { sel: ".pmask .pm-dot .ring",
+      frames: [{ transform: "scale(.5)", opacity: .9 }, { opacity: .3, offset: .7 }, { transform: "scale(3)", opacity: 0 }],
+      opts: { duration: 1600, iterations: Infinity } },
+    "ma6-p1": { sel: ".sweepbar",
+      frames: [{ transform: "translateX(-70px)" }, { transform: "translateX(310px)", offset: .55 }, { transform: "translateX(310px)" }],
+      opts: { duration: 2400, iterations: Infinity, easing: "cubic-bezier(.22,.8,.3,1)" } },
+    "ma7-p1": { sel: ".veilfx",
+      frames: [{ opacity: .06 }, { opacity: .32, offset: .5 }, { opacity: .06 }],
+      opts: { duration: 2800, iterations: Infinity, easing: "ease-in-out" } }
+  };
+  function startPane(id, iterations) {
+    var spec = V2SPEC[id];
+    if (!spec) return;
+    var el = document.querySelector("#" + id + " " + spec.sel);
+    if (!el) return;
+    if (el._maAnim) { try { el._maAnim.cancel(); } catch (e) {} }
+    if (!el.animate) { el.classList.add("cssanim"); return; }
+    var o = {};
+    for (var k in spec.opts) o[k] = spec.opts[k];
+    if (iterations) o.iterations = iterations;
+    el._maAnim = el.animate(spec.frames, o);
+  }
+  Object.keys(V2SPEC).forEach(function (id) { startPane(id); });
+  document.querySelectorAll(".replay").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      startPane(btn.getAttribute("data-target"), 2); /* 重播两轮，看得清 */
+    });
+  });
+  /* 自检计数器：纯 JS 内联驱动，证明页面 JS 活着（每 0.8s 跳数）——
+     计数器跳而动画静止 = 浏览器禁了动画；计数器也静止 = 页面是旧缓存或 JS 未执行 */
+  setInterval(function () {
+    ["ma5-tick", "ma7-tick"].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      var n = (parseInt(el.getAttribute("data-n") || "0", 10) + 1);
+      el.setAttribute("data-n", String(n));
+      el.textContent = "自检 " + n;
+    });
+  }, 800);
+})();
+</script>
+</body>
+</html>

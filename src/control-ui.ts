@@ -1458,10 +1458,22 @@ export function assignSessions(host: ControlUiHost, panes: HTMLElement[]): PaneA
      结构化 key 是宿主权威事实：row 在 → 正常显示；row 不在 → stickyUsable=false → s=null（空闲态），
      绝不回显错误旧会话；rows 补齐后下一 tick 自动跟随。 */
   const rows = host.sessions.rows ?? [];
+  /* BUG4（2026-12-11 小M 报障「蒙版数据和 session 不是同一个」）：宿主会把当前 active 会话
+     同时渲染进多个窗格（现场 pane0 与 pane2 同为 e7a6b49c）。原实现对每个携 key 的 pane
+     无条件预绑定 boundKey → 多格拿到同一 session → 蒙版/内容重复显示同一会话。
+     修法：同 tick 内结构化 key 精确占位——同一 key 只让首个（数组/空间序）窗格预绑定，
+     其余 pane 清空旧绑定走 assignByTitles 模糊分支（无候选 → s=null 空闲态，绝不回显重复会话）。
+     与 pane-match.ts Phase A「同名多行只首个精确占用」同源口径。 */
+  const claimedPrefixKeys = new Set<string>();
   panes.forEach((el) => {
     const key = paneSessionKeyOf(el);
     if (key) {
-      paneBindings.set(el, { boundKey: key, streak: 2, pendingKey: null });
+      if (claimedPrefixKeys.has(key)) {
+        paneBindings.set(el, { boundKey: null, streak: 0, pendingKey: null });
+      } else {
+        claimedPrefixKeys.add(key);
+        paneBindings.set(el, { boundKey: key, streak: 2, pendingKey: null });
+      }
     }
   });
   const titles = panes.map(paneSessionTitle);

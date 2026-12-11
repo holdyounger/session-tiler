@@ -54,4 +54,17 @@ describe("assignSessions · BUG3 结构化 key 权威化", () => {
     expect(out[0].s?.key).toBe(rowNew.key);
     expect(out[0].kind).toBe("sticky");
   });
+
+  it("a4(红灯·BUG4): 宿主把同一 session key 渲染进两个窗格 → 只绑首个，其余不回显重复会话", () => {
+    // 现场复现（2026-12-11）：pane0 与 pane2 同为 e7a6b49c（当前 active 会话被宿主渲染两处），
+    // 精确 key 预绑定对两个 pane 都写 boundKey → 两个蒙版显示同一会话。
+    const host: FakeHost = { sessions: { rows: [rowOld, rowNew] } };
+    const cellA = cellWithKey(rowNew.key);
+    const cellB = cellWithKey(rowNew.key);
+    const out = assignSessions(host as never, [cellA, cellB]);
+    const boundCount = out.filter((a) => a.s?.key === rowNew.key).length;
+    expect(boundCount).toBe(1); // 红灯：现状为 2（两格重复绑定）
+    expect(out[0].s?.key).toBe(rowNew.key); // 首个保留
+    expect(out[1].s).toBeNull(); // 重复格落空闲态，不回显同一会话
+  });
 });

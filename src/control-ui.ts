@@ -1120,7 +1120,25 @@ function mountSplitLayoutManager(scope: HTMLElement, host?: ControlUiHost): { di
   };
   const onMouseDown = (e: MouseEvent) => profSpan("pd:width", () => onMouseDownRaw(e));
 
-  const obs = new MutationObserver(schedule);
+  /* REQ-20261210 卡顿第四刀·拆自激环：原实现把 schedule 直接当 MutationObserver 回调，
+     document.body 子树内任何 class 变化都触发列宽重算。切换 session 时 markJustMoved 的
+     st-just-moved、跟随环的 st-anim、hover 的 st-hover、调衡的 st-balance-on 同时翻转，
+     → widthApply 反复读 rect + getComputedStyle + 写 style.width（1 次 1486ms 阻塞）。
+     列宽分配实际只依赖结构（childList）与聚焦类转移（cell--active），其余 class 与列宽无关。
+     收窄为：结构变化照常调度；class 变化仅当落在 cell--active 时才调度。 */
+  const onMutate: MutationCallback = (records) => {
+    for (const r of records) {
+      if (r.type === "childList") {
+        schedule();
+        return;
+      }
+      if (r.type === "attributes" && (r.target as HTMLElement).classList?.contains("chat-split-view__cell--active")) {
+        schedule();
+        return;
+      }
+    }
+  };
+  const obs = new MutationObserver(onMutate);
   obs.observe(scope, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
   scope.addEventListener("mousedown", onMouseDown, true);
   schedule();
@@ -1238,10 +1256,18 @@ const LAYOUT_ANIM_CSS = [
 /** 布局变化呼吸反馈：变化的窗格 outline 微亮→消退（变化微呼吸，柔和档位伴生效果） */
 function markJustMoved(el: HTMLElement): void {
   profSpan("justMoved", () => {
+    /* REQ-20261210 卡顿第四刀·拆自激环：原实现 remove → void offsetWidth（强制同步 reflow）→ add
+       只为重启 st-breathe-ring 动画，但这次强制 reflow 与其引发的 class 变更会被列宽管理器
+       MutationObserver（监听 class）捕获，触发 widthApply 读 rect + getComputedStyle → 写
+       style.width → width 320ms 过渡 → transitionrun 再起 followLoop 逐帧读 rect —— 切换时
+       多窗格并发，profiler 实测 widthApply 单次阻塞 1486ms。改用 rAF 跨帧 add 重启动画：
+       帧 A remove、帧 B add，浏览器天然在帧间提交样式，无需强制同步 reflow。 */
     el.classList.remove("st-just-moved");
-    void el.offsetWidth; // prof: 强制 reflow 点位
-    el.classList.add("st-just-moved");
-    window.setTimeout(() => el.classList.remove("st-just-moved"), 300);
+    requestAnimationFrame(() => {
+      if (!el.isConnected) return;
+      el.classList.add("st-just-moved");
+      window.setTimeout(() => el.classList.remove("st-just-moved"), 300);
+    });
   });
 }
 
@@ -1485,10 +1511,22 @@ export function assignSessions(host: ControlUiHost, panes: HTMLElement[]): PaneA
      结构化 key 是宿主权威事实：row 在 → 正常显示；row 不在 → stickyUsable=false → s=null（空闲态），
      绝不回显错误旧会话；rows 补齐后下一 tick 自动跟随。 */
   const rows = host.sessions.rows ?? [];
+  /* BUG4（2026-12-11 小M 报障「蒙版数据和 session 不是同一个」）：宿主会把当前 active 会话
+     同时渲染进多个窗格（现场 pane0 与 pane2 同为 e7a6b49c）。原实现对每个携 key 的 pane
+     无条件预绑定 boundKey → 多格拿到同一 session → 蒙版/内容重复显示同一会话。
+     修法：同 tick 内结构化 key 精确占位——同一 key 只让首个（数组/空间序）窗格预绑定，
+     其余 pane 清空旧绑定走 assignByTitles 模糊分支（无候选 → s=null 空闲态，绝不回显重复会话）。
+     与 pane-match.ts Phase A「同名多行只首个精确占用」同源口径。 */
+  const claimedPrefixKeys = new Set<string>();
   panes.forEach((el) => {
     const key = paneSessionKeyOf(el);
     if (key) {
-      paneBindings.set(el, { boundKey: key, streak: 2, pendingKey: null });
+      if (claimedPrefixKeys.has(key)) {
+        paneBindings.set(el, { boundKey: null, streak: 0, pendingKey: null });
+      } else {
+        claimedPrefixKeys.add(key);
+        paneBindings.set(el, { boundKey: key, streak: 2, pendingKey: null });
+      }
     }
   });
   const titles = panes.map(paneSessionTitle);

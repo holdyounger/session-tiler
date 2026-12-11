@@ -9,6 +9,7 @@ import { extractPrevPoints, extractSteps, prevViewOf } from "./prev-extract.js";
 import { ICON_CSS, MASK_HEAD_HTML, identOf, renderIcon, startListBadgeLayer } from "./session-icon.js";
 import { assignByTitles, matchRowsByTitle, sessionTitle } from "./pane-match.js";
 import { ageStepOf, fadeHexColor, barLevelOf, BAR_WINDOW_MIN } from "./wait-fade.js";
+import { loadProfCfg, profCfg, layerOff, profSpan } from "./prof.js";
 import "./control-ui.css";
 /* 引擎单源（2026-12-07）：纯引擎核心抽至 engine.ts——评分/零和分配/最小档/蒙版状态机一律走同源实现，
    本文件只保留 DOM 解析与上下文组装薄包装；Docs demo 经 build:demo 消费同一引擎（window.STEngine）。 */
@@ -856,7 +857,7 @@ function mountSplitLayoutManager(scope, host) {
     let lastWriteAt = 0;
     let writeCount = 0;
     let tripped = false;
-    const apply = () => {
+    const applyInner = () => {
         if (tripped)
             return;
         if (lastCol && !lastCol.isConnected)
@@ -923,6 +924,11 @@ function mountSplitLayoutManager(scope, host) {
             c.style.minWidth = "0px";
         });
     };
+    const apply = () => {
+        if (layerOff("disableWidth"))
+            return;
+        profSpan("widthApply", applyInner);
+    };
     function schedule() {
         if (queued || tripped)
             return;
@@ -941,13 +947,14 @@ function mountSplitLayoutManager(scope, host) {
             apply();
         }, 80);
     }
-    const onMouseDown = (e) => {
+    const onMouseDownRaw = (e) => {
         const col = e.target?.closest(".chat-split-view__column");
         if (col && col !== lastCol) {
             lastCol = col;
             schedule();
         }
     };
+    const onMouseDown = (e) => profSpan("pd:width", () => onMouseDownRaw(e));
     const obs = new MutationObserver(schedule);
     obs.observe(scope, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
     scope.addEventListener("mousedown", onMouseDown, true);
@@ -1046,10 +1053,12 @@ const LAYOUT_ANIM_CSS = [
 ].join("\n");
 /** 布局变化呼吸反馈：变化的窗格 outline 微亮→消退（变化微呼吸，柔和档位伴生效果） */
 function markJustMoved(el) {
-    el.classList.remove("st-just-moved");
-    void el.offsetWidth;
-    el.classList.add("st-just-moved");
-    window.setTimeout(() => el.classList.remove("st-just-moved"), 300);
+    profSpan("justMoved", () => {
+        el.classList.remove("st-just-moved");
+        void el.offsetWidth; // prof: 强制 reflow 点位
+        el.classList.add("st-just-moved");
+        window.setTimeout(() => el.classList.remove("st-just-moved"), 300);
+    });
 }
 const MASK_CSS = [
     "#st-mask-layer{position:fixed;inset:0;pointer-events:none;z-index:30}",
@@ -1207,11 +1216,13 @@ const maskRuntime = { styleEl: null, layer: null, panes: new Map(), hoverMask: n
    阶段拦截（宿主监听在 cell 自身，target 阶段拦不住）；仅 stopPropagation，
    contextmenu 独立派发，右键菜单原生行为保留。 */
 export function suppressNonPrimaryPanePointer(e) {
-    if (e.button === 0)
-        return;
-    const t = e.target;
-    if (t?.closest?.(".chat-split-view__cell"))
-        e.stopPropagation();
+    profSpan("pd:suppress", () => {
+        if (e.button === 0)
+            return;
+        const t = e.target;
+        if (t?.closest?.(".chat-split-view__cell"))
+            e.stopPropagation();
+    });
 }
 /** 窗格根探测：宿主拆分视图的 cell 直选；降级——含窗格内部标记的最近 cell 祖先。 */
 function findChatPanes() {
@@ -1314,6 +1325,9 @@ export function resolvePaneSession(host, el) {
 const ST_SIDE_HEX = { work: "#4caf50", reply: "#4f8cff", waityou: "#ffb74d", err: "#ef5350", waitsub: "#26a69a", askyou: "#ab47bc", idle: "#5c636e", fresh: "#5c636e" };
 const ST_DOT_HEX = { work: "#4caf50", err: "#ef5350", waityou: "#ffb74d", waitsub: "#26a69a", askyou: "#ab47bc" };
 function renderMask(mp, s, st, paneTitle, hotkey) {
+    profSpan("renderMask", () => renderMaskInner(mp, s, st, paneTitle, hotkey));
+}
+function renderMaskInner(mp, s, st, paneTitle, hotkey) {
     mp.mask.dataset.state = st.key;
     /* REQ-20261207-wait-fade：渐进式饱和衰减（1/3/5/7min 锚点，hue 保留）。inline 变量优先于 CSS 状态色；step 0 撤回变量回归原色；idle 灰本底低于地板由 fadeHexColor 恒定兜底 */
     const fadeStep = st.key === "idle" ? 0 : ageStepOf(st.durMin);
@@ -1522,6 +1536,9 @@ const ST_RICHV_XL_H = 500;
 /* askyou 防抖（REQ-20261208）：连续 ≥2 tick 命中才置 askyou；窗格移除时同步清理 */
 const askRuntime = new Map();
 function maskTick(host) {
+    profSpan("maskTick", () => maskTickInner(host));
+}
+function maskTickInner(host) {
     const layer = maskRuntime.layer;
     if (!layer)
         return;
@@ -1631,6 +1648,9 @@ function maskTick(host) {
    maskTick 500ms 一跳 → 窗格 320ms 过渡期间蒙版几何陈旧后瞬移（小M 实测「不流畅」主视觉源）。
    只同步：存在性（active 摘除/骨架补挂）+ 几何 + 形态类；内容仍由 500ms tick 全量更新（骨架 sig="" 必触发下一 tick 渲染）。 */
 export function maskGeometrySync() {
+    profSpan("geoSync", () => maskGeometrySyncInner());
+}
+function maskGeometrySyncInner() {
     const layer = maskRuntime.layer;
     if (!layer)
         return;
@@ -1709,6 +1729,9 @@ function minHOf(el, host) {
 }
 /** 格级调衡 tick（export 供集成测试：快捷键切换后目标面板跟随放大） */
 export function balanceTick(host) {
+    profSpan("balanceTick", () => balanceTickInner(host));
+}
+function balanceTickInner(host) {
     if (!loadJson(BAL_KEY, { enabled: true }).enabled) {
         for (const v of document.querySelectorAll(".chat-split-view"))
             v.classList.remove("st-balance-on");
@@ -1891,13 +1914,14 @@ export function startBalanceLayer(host) {
             cic(followIdle);
         followIdle = 0;
     };
-    const onCellPointer = (ev) => {
+    const onCellPointerRaw = (ev) => {
         const t = ev.target;
         if (!(t instanceof Element) || !t.closest(".chat-split-view__cell"))
             return;
         if (ev.button > 0)
             return; // 与 BUG2 守卫同口径：仅左键激活语义
-        switchQuietUntil = Date.now() + 1000; // P1B：切换后 1s 安静窗
+        if (!profCfg().disableQuiet)
+            switchQuietUntil = Date.now() + 1000; // P1B：切换后 1s 安静窗（prof: disableQuiet 可关）
         cancelFollow();
         const ric = window.requestIdleCallback;
         if (typeof ric === "function") {
@@ -1910,6 +1934,7 @@ export function startBalanceLayer(host) {
             follow = setTimeout(tick, 60); // 测试环境（无 rIC）/兜底
         }
     };
+    const onCellPointer = (ev) => profSpan("pd:balance", () => onCellPointerRaw(ev));
     document.addEventListener("pointerdown", onCellPointer, { capture: true });
     const unsubscribeTick = subscribeTick(tick, 1); // 优先级 1：maskTick(0) 读几何之后才写 --st-grow
     tick();
@@ -2008,13 +2033,12 @@ export function startMaskLayer(host) {
         if (!followRaf)
             followRaf = requestAnimationFrame(followLoop);
     };
-    /* REQ-20261210 卡顿第三刀：pointerdown 不再起持续环，改一次性 rAF 同步。
-       原实现点击即 kick(+700ms) 起环，而 grow 要等 rIC 延迟写入（宿主冻结窗 ~400ms）——
-       等待期几何未变却逐帧读 rect+写几何（无效白读，切换期 gBCR 暴涨的主因之一）。
-       改为 pointerdown 只在下一帧做一次 maskGeometrySync（保留 active 蒙版即时摘/挂契约，
-       m2 测试依赖），单帧一次性；真正需要逐帧跟随的 320ms 过渡由 transitionrun 起 400ms 环。 */
+    /* REQ-20261210 卡顿第三刀：pointerdown 不再起持续环，改一次性 rAF 同步（与 wait-fade-v2 的
+       采样包装融合：Raw 实现体 + profSpan FPS 采样外壳）。pointerdown 只在下一帧做一次
+       maskGeometrySync（保留 active 蒙版即时摘/挂契约，m2 测试依赖）；真正需要逐帧跟随的
+       320ms 过渡由 transitionrun 起 400ms 环。 */
     let oneShotRaf = 0;
-    const onCellPointerFollow = (ev) => {
+    const onCellPointerFollowRaw = (ev) => {
         const t = ev.target;
         if (!(t instanceof Element) || !t.closest(".chat-split-view__cell"))
             return;
@@ -2032,10 +2056,11 @@ export function startMaskLayer(host) {
             }
         });
     };
+    const onCellPointerFollow = (ev) => profSpan("pd:mask", () => onCellPointerFollowRaw(ev));
     /* transitionrun 才是 320ms 过渡的真正起点（grow 已写入、几何开始变化）——
        环由它启动，窗口 400ms（320ms 过渡 + 80ms 派发/rAF 对齐余量），覆盖完整过渡且尾部不留白读。
-       第二刀的"环活着不续命"守卫保留：同一批并发 transitionrun 只起一次环，防无限续命。 */
-    const onLayoutTransition = (ev) => {
+       第二刀的“环活着不续命”守卫保留：同一批并发 transitionrun 只起一次环，防无限续命。 */
+    const onLayoutTransitionRaw = (ev) => {
         const te = ev;
         if (te.propertyName !== "flex-grow" && te.propertyName !== "width")
             return;
@@ -2046,6 +2071,7 @@ export function startMaskLayer(host) {
             return; // 环活着（或窗口未到）不重启，防并发过渡反复续命
         kickFollow();
     };
+    const onLayoutTransition = (ev) => profSpan("trRun", () => onLayoutTransitionRaw(ev));
     document.addEventListener("pointerdown", onCellPointerFollow, { capture: true });
     document.addEventListener("transitionrun", onLayoutTransition, { capture: true });
     void balanceTick; // 调衡已解耦至独立层（balance-layer），此处不再重复驱动
@@ -2108,6 +2134,7 @@ export default defineControlUiPlugin({
         extraRows = [];
         wallShares = new Map();
         wallFocusKey = null;
+        loadProfCfg(); // prof: 页面加载期读取 A/B 开关
         // R1（DEF-08）：单项注册失败不阻断其余面，dispose 逐步容错
         const safeRegister = (label, fn) => {
             try {
@@ -2160,10 +2187,12 @@ export default defineControlUiPlugin({
         }) ?? (() => { });
         // R5/R6：split 列宽管理器全局挂载（激活即生效，不依赖替换面路由——
         // dashboard 等路由替换面不挂载导致管理器缺席的实测教训；替换面内的局部挂载会自动让位）
-        const disposeLayout = safeRegister("split-layout", () => {
-            const mgr = mountSplitLayoutManager(document.body, host);
-            return () => mgr.dispose();
-        }) ?? (() => { });
+        const disposeLayout = layerOff("disableWidth")
+            ? (() => { })
+            : (safeRegister("split-layout", () => {
+                const mgr = mountSplitLayoutManager(document.body, host);
+                return () => mgr.dispose();
+            }) ?? (() => { }));
         // workspace 替换面：managed 简版（内置 split 原样，保留宿主布局；管理器由全局实例承担）
         const disposeWorkspace = safeRegister("workspace", () => host.ui.registerReplacement({
             id: "tiler-workspace",
@@ -2172,15 +2201,15 @@ export default defineControlUiPlugin({
             mount: mountWorkspaceManaged,
         }));
         // 非活动窗格蒙版（布局无关叠加层）
-        const disposeMask = safeRegister("mask-layer", () => startMaskLayer(host)) ?? (() => { });
-        // 格级调衡（独立于蒙版：maskTick 寄生时蒙版关闭会导致调衡死链，REQ-20261207 修复）
-        const disposeBalance = safeRegister("balance-layer", () => startBalanceLayer(host)) ?? (() => { });
+        const disposeMask = layerOff("disableMask") ? (() => { }) : (safeRegister("mask-layer", () => startMaskLayer(host)) ?? (() => { }));
+        const disposeBalance = layerOff("disableBalance") ? (() => { }) : (safeRegister("balance-layer", () => startBalanceLayer(host)) ?? (() => { }));
         // 布局动画（REQ-20261207）：柔和 320ms flex-grow 过渡 + 变化微呼吸（outline 反馈）
         safeRegister("layout-anim", () => startLayoutAnimCss()) ?? (() => { });
         // 窗格快捷键（Ctrl+Alt+1..9 空间坐标聚焦，REQ-20261207）
         const disposeHotkey = safeRegister("hotkey-layer", () => startHotkeyLayer(host)) ?? (() => { });
         // 用户消息定位 tick：宿主 chat-position-rail 注入主题色 tick（REQ-20261207-user-msg-minimap，小M 18:12 拍板收敛版）
-        safeRegister("user-rail", () => startUserRailLayer()) ?? (() => { });
+        if (!layerOff("disableUserRail"))
+            safeRegister("user-rail", () => startUserRailLayer());
         // 会话右键动作：直接进副屏
         const disposeAction = safeRegister("action", () => host.ui.registerAction({
             id: "dock-session",

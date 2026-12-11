@@ -338,6 +338,11 @@ function mountTilerPage(container, context) {
     head.className = "st-page-head";
     const h1 = document.createElement("h1");
     h1.textContent = "平铺台";
+    /* REQ-20261211 小M：页头右上角常驻插件版本号（构建自提升链路，验收版本唯一化）。 */
+    const verEl = document.createElement("span");
+    verEl.className = "st-page-ver";
+    verEl.textContent = `v${VERSION}`;
+    verEl.title = "session-tiler 插件版本（构建自提升）";
     const desc = document.createElement("p");
     desc.className = "st-desc";
     desc.textContent = "按优先级自动伸展：工作中 > 输入中 > 已钉选 > 最近活跃。点击卡片切主位，副屏按钮放入 dock。";
@@ -424,7 +429,7 @@ function mountTilerPage(container, context) {
         syncAnim();
     };
     tools.append(autoBtn, layoutBtn, animBtn);
-    head.append(h1, desc, styleRow, tools);
+    head.append(h1, verEl, desc, styleRow, tools);
     const grid = document.createElement("div");
     grid.className = "st-mosaic";
     const empty = document.createElement("p");

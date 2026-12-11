@@ -610,6 +610,11 @@ function mountSessionWall(
     schedule();
   };
   bar.append(sumEl, modeSel);
+  const verEl = document.createElement("span");
+  verEl.className = "st-wall-ver";
+  verEl.textContent = `v${VERSION}`;
+  verEl.title = "session-tiler 插件版本（构建时自动自提升）";
+  bar.append(verEl);
 
   const rowsEl = document.createElement("div");
   rowsEl.className = "st-wall-rows";

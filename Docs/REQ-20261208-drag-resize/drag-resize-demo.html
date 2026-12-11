@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>REQ-20261208-drag-resize · session-tiler 拖拽分割条交互候选对比</title>
+<style>
+  /* ============ 全局 ============ */
+  :root{
+    /* 全局唯一尺寸动画曲线（与生产同款曲线家族）：
+       所有程序性尺寸变更（balanceTick / 回归 / 重置）统一走它；
+       拖拽期间属直接操纵（指针直读），临时关闭过渡，松手后恢复。 */
+    --grow-anim: flex-grow 320ms cubic-bezier(.22,.8,.3,1);
+    --bg:#0d1117; --panel:#141a22; --pane:#171e28; --line:#2a3340;
+    --txt:#d7dee8; --dim:#8b98a9; --accent:#4ea1ff;
+    --ok:#3fb96f; --warn:#e0a83a; --bad:#e5604c;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font:14px/1.6 "PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;}
+  body.no-select{user-select:none;-webkit-user-select:none;cursor:col-resize}
+
+  /* ============ 页头 ============ */
+  header.site{position:sticky;top:0;z-index:50;background:rgba(13,17,23,.93);
+    backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:12px 22px 10px;}
+  header.site .title-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  header.site h1{font-size:17px;margin:0}
+  header.site nav{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap}
+  header.site nav a{color:var(--dim);font-size:13px;text-decoration:none;
+    padding:4px 12px;border:1px solid var(--line);border-radius:999px}
+  header.site nav a:hover{color:var(--accent);border-color:var(--accent)}
+  .howto{color:var(--dim);font-size:12.5px;margin:8px 0 0}
+  #fps-chip{font-variant-numeric:tabular-nums;margin-left:auto}
+
+  /* ============ 区块（版本留存：大 DIV 分区并存） ============ */
+  .block{max-width:1060px;margin:28px auto;padding:20px 22px;background:var(--panel);
+    border:1px solid var(--line);border-radius:14px;scroll-margin-top:110px}
+  .banner{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:10px}
+  .banner h2{margin:0;font-size:16.5px}
+  .banner.v0{background:rgba(229,96,76,.09);border:1px solid rgba(229,96,76,.45)}
+  .banner.a {background:rgba(78,161,255,.09);border:1px solid rgba(78,161,255,.45)}
+  .banner.b {background:rgba(224,168,58,.09);border:1px solid rgba(224,168,58,.45)}
+  .banner.c {background:rgba(63,185,111,.11);border:1px solid rgba(63,185,111,.5)}
+  .vtag{font-size:12px;font-weight:700;letter-spacing:.4px;padding:3px 12px;border-radius:999px;flex:0 0 auto}
+  .banner.v0 .vtag{background:rgba(229,96,76,.18);color:#ff9d8f}
+  .banner.a  .vtag{background:rgba(78,161,255,.16);color:#8fc2ff}
+  .banner.b  .vtag{background:rgba(224,168,58,.16);color:#f2c879}
+  .banner.c  .vtag{background:rgba(63,185,111,.16);color:#8fe3b0}
+  .caliber{color:var(--dim);margin:8px 0 14px;font-size:13px}
+  .caliber b{color:var(--txt)}
+
+  .controls{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+  .btn{background:#1d2733;color:var(--txt);border:1px solid var(--line);border-radius:8px;
+    padding:6px 14px;cursor:pointer;font-size:13px}
+  .btn:hover{border-color:var(--accent);color:var(--accent)}
+  .btn.ghost{background:transparent}
+  .controls label{color:var(--dim);font-size:13px;display:inline-flex;align-items:center;gap:8px}
+  .controls label b{color:var(--txt);min-width:34px;font-variant-numeric:tabular-nums}
+  input[type=range]{accent-color:var(--accent)}
+
+  /* ============ mini 平铺 ============ */
+  .tiler{display:flex;height:300px;border:1px solid var(--line);border-radius:10px;
+    overflow:hidden;background:#0b0f14}
+  .pane{flex:1 1 0;min-width:0;display:flex;flex-direction:column;background:var(--pane);
+    transition:var(--grow-anim)}
+  .tiler.is-dragging .pane{transition:none}
+  .pane.focused{box-shadow:inset 0 2px 0 var(--accent)}
+  .pane-head{display:flex;align-items:center;gap:8px;padding:8px 12px;flex:0 0 auto;
+    border-bottom:1px solid var(--line);font-size:13px}
+  .pane-head .dot{width:8px;height:8px;border-radius:50%;background:#3a4656;flex:0 0 auto}
+  .pane.focused .dot{background:var(--accent);box-shadow:0 0 6px var(--accent)}
+  .pane-head .share{margin-left:auto;color:var(--dim);font-variant-numeric:tabular-nums}
+  .chat{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
+  .msg{max-width:82%;padding:6px 10px;border-radius:10px;background:#1d2530;
+    font-size:12.5px;color:#c6d0dc;overflow-wrap:anywhere}
+  .msg.out{align-self:flex-end;background:#23405e}
+  .msg .who{display:block;font-size:10.5px;color:var(--dim);margin-bottom:2px}
+
+  .divider{flex:0 0 10px;cursor:col-resize;position:relative;touch-action:none}
+  .divider::before{content:'';position:absolute;left:4px;top:0;bottom:0;width:2px;
+    background:var(--line);transition:background .15s,box-shadow .15s}
+  .divider:hover::before,.divider.active::before{background:var(--accent);
+    box-shadow:0 0 6px rgba(78,161,255,.6)}
+
+  /* ============ 状态徽标 ============ */
+  .status-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+  .chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 10px;
+    border-radius:999px;background:#10161d;border:1px solid var(--line);color:var(--dim)}
+  .chip.hot{color:var(--warn);border-color:rgba(224,168,58,.55)}
+  .chip.ok{color:var(--ok);border-color:rgba(63,185,111,.5)}
+  .chip.warn{color:var(--warn)}
+  .chip.flash{animation:flash .65s}
+  @keyframes flash{0%{background:rgba(229,96,76,.4)}100%{background:#10161d}}
+
+  footer{max-width:1060px;margin:10px auto 40px;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+
+<header class="site">
+  <div class="title-row">
+    <h1>REQ-20261208-drag-resize · session-tiler 拖拽分割条交互候选</h1>
+    <span class="chip" id="fps-chip">FPS --</span>
+  </div>
+  <nav>
+    <a href="#blk-v0">V0 现状复现</a>
+    <a href="#blk-a">候选 A manual-wins</a>
+    <a href="#blk-b">候选 B 超时回归</a>
+    <a href="#blk-c">候选 C 拖拽即权重 ★</a>
+  </nav>
+  <p class="howto">玩法：点窗格 = 聚焦（观察 500ms 调衡抢占）→ 拖分割条改尺寸 → 看状态徽标与回弹计数。四个区块各自独立状态，互不影响。</p>
+</header>
+
+<main>
+
+  <!-- ================= drag-resize V0 现状复现 ================= -->
+  <section class="block" id="blk-v0">
+    <div class="banner v0">
+      <span class="vtag">drag-resize V0</span>
+      <h2>现状复现 · 拖拽回弹缺陷基线</h2>
+    </div>
+    <p class="caliber"><b>口径：</b>现状缺陷基线 —— 拖拽只改外观尺寸，balanceTick 每 500ms 按聚焦抢占权重重写尺寸，拖拽后 ≤500ms 必然回弹。</p>
+    <div class="controls">
+      <button class="btn pause-btn">暂停 balanceTick</button>
+      <button class="btn ghost reset-btn">重置布局</button>
+    </div>
+    <div class="tiler-mount"></div>
+    <div class="status-row">
+      <span class="chip bounce-chip">回弹 ×0</span>
+      <span class="chip">提示：聚焦 A 后拖 A|B 分割条，松手数 500ms 看回弹</span>
+      <span class="chip">「暂停 tick」可验证回弹成因</span>
+    </div>
+  </section>
+
+  <!-- ================= drag-resize 候选 A manual-wins ================= -->
+  <section class="block" id="blk-a">
+    <div class="banner a">
+      <span class="vtag">drag-resize 候选A</span>
+      <h2>候选 A · manual-wins（手动优先）</h2>
+    </div>
+    <p class="caliber"><b>口径：</b>拖拽即权威 —— 被拖边界两侧窗格标记 manual=true，自动调衡跳过这两窗格，其余窗格继续自动；「重置布局」清除 manual。</p>
+    <div class="controls">
+      <button class="btn ghost reset-btn">重置布局</button>
+    </div>
+    <div class="tiler-mount"></div>
+    <div class="status-row">
+      <span class="chip manual-chip">manual 窗格：无（全自动）</span>
+      <span class="chip bounce-chip">回弹 ×0</span>
+      <span class="chip">提示：拖过的边界会被记住，直到重置</span>
+    </div>
+  </section>
+
+  <!-- ================= drag-resize 候选 B 超时回归 ================= -->
+  <section class="block" id="blk-b">
+    <div class="banner b">
+      <span class="vtag">drag-resize 候选B</span>
+      <h2>候选 B · 超时回归（手动临时、自动接管）</h2>
+    </div>
+    <p class="caliber"><b>口径：</b>手动是临时意图 —— 拖拽结果保护 N 秒（滑块 15/30/60s 可调），到期后自动调衡按线性插值渐进回归，不瞬跳。</p>
+    <div class="controls">
+      <label>保护时长
+        <input type="range" class="dur-slider" min="0" max="2" step="1" value="1">
+        <b class="dur-val">30s</b>
+      </label>
+      <button class="btn skip-btn">立即触发回归</button>
+      <button class="btn ghost reset-btn">重置布局</button>
+    </div>
+    <div class="tiler-mount"></div>
+    <div class="status-row">
+      <span class="chip manual-chip">manual 窗格：无</span>
+      <span class="chip state-chip">全自动</span>
+      <span class="chip bounce-chip">回弹 ×0</span>
+    </div>
+  </section>
+
+  <!-- ================= drag-resize 候选 C 拖拽即权重 ================= -->
+  <section class="block" id="blk-c">
+    <div class="banner c">
+      <span class="vtag">drag-resize 候选C</span>
+      <h2>候选 C · 拖拽即权重（推荐 ★）</h2>
+    </div>
+    <p class="caliber"><b>口径：</b>手动是权重输入 —— 拖拽结果直接换算成窗格权重修正系数写回调衡基础，聚焦抢占等自动逻辑继续在用户布局之上工作。</p>
+    <div class="controls">
+      <button class="btn ghost reset-btn">重置布局</button>
+    </div>
+    <div class="tiler-mount"></div>
+    <div class="status-row">
+      <span class="chip weight-chip">权重 A 1.00 · B 1.00 · C 1.00</span>
+      <span class="chip bounce-chip">回弹 ×0</span>
+      <span class="chip">提示：拖完再聚焦别的窗格，抢占会从你拖好的布局继续</span>
+    </div>
+  </section>
+
+</main>
+
+<footer>REQ-20261208-drag-resize · session-tiler 研发 demo · 仅供交互选型对比，未接入生产代码 · 2026-12-08</footer>
+
+<script>
+'use strict';
+/* ================= 常量 ================= */
+const TICK_MS   = 500;   // 模拟插件 balanceTick 周期
+const GROW_TOTAL = 3;    // flex-grow 基准总和（share × 3）
+const BOOST     = 1.5;   // 聚焦抢占增益：effective = base × (1 + att × BOOST)
+const ATT_UP    = 0.35;  // 每 tick 聚焦注意力上升速率
+const ATT_DOWN  = 0.16;  // 每 tick 非聚焦注意力衰减速率
+const MIN_SHARE = 0.12;  // 窗格最小占比
+const REGRESS_MS = 2600; // 候选 B：到期后线性回归过渡时长
+const PANE_NAMES = ['A', 'B', 'C'];
+const SLIDER_STEPS = [15, 30, 60];
+
+/* 聊天内容模板（三个窗格同一套文案，跨区块复用） */
+const CHAT_DATA = [
+  [ // 会话 A
+    ['in',  '小M', '早，昨夜 CI 全绿'],
+    ['out', '我',  '早。分割条那条需求到哪步了？'],
+    ['in',  '小M', '四个交互候选做成了可玩 demo，就在本页'],
+    ['out', '我',  '我先点窗格试试聚焦抢占'],
+    ['in',  '小M', '对，再拖分割条，看尺寸怎么变'],
+  ],
+  [ // 会话 B
+    ['in',  '同事A', 'balanceTick 又把我拖好的布局吃了'],
+    ['out', '我',    '500ms 一 tick，手速再快也快不过它'],
+    ['in',  '同事A', '所以才要做 manual-wins / 超时回归 / 权重写回'],
+    ['out', '我',    '四个区块随便对比，徽标会显示 manual 窗格'],
+    ['in',  '同事A', '候选 B 记得拖完等倒计时，看渐进回归'],
+  ],
+  [ // 会话 C
+    ['out', '我',    '我最看好候选 C：拖拽即权重'],
+    ['in',  '同事B', '手动是一次性输入，自动持续在用户布局上工作'],
+    ['out', '我',    '拖完看权重读数，再聚焦别的窗格试试'],
+    ['in',  '同事B', '候选 A 最保守，重置布局后回到全自动'],
+    ['out', '我',    '候选 B 适合「临时看一下」的场景'],
+  ],
+];
+
+function chatHTML(i) {
+  return CHAT_DATA[i].map(m =>
+    '<div class="msg ' + m[0] + '"><span class="who">' + m[1] + '</span>' + m[2] + '</div>'
+  ).join('');
+}
+
+/* ================= 全局 FPS 指示 ================= */
+(function () {
+  const fpsChip = document.getElementById('fps-chip');
+  let frames = 0, last = performance.now();
+  const loop = (t) => {
+    frames++;
+    if (t - last >= 500) {
+      fpsChip.textContent = 'FPS ' + Math.round(frames * 1000 / (t - last));
+      frames = 0; last = t;
+    }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+})();
+
+/* ================= Tiler 工厂 ================= */
+/* policy: 'v0' | 'manual-wins' | 'timeout' | 'weight' */
+function makeTiler(sectionId, policy) {
+  const section = document.getElementById(sectionId);
+  const mount   = section.querySelector('.tiler-mount');
+  const tiler   = document.createElement('div');
+  tiler.className = 'tiler';
+
+  const panes = [], shareEls = [];
+  for (let i = 0; i < 3; i++) {
+    const pane = document.createElement('div');
+    pane.className = 'pane';
+    pane.innerHTML =
+      '<div class="pane-head"><span class="dot"></span><b>会话 ' + PANE_NAMES[i] + '</b>' +
+      '<span class="share">33%</span></div>' +
+      '<div class="chat">' + chatHTML(i) + '</div>';
+    pane.addEventListener('pointerdown', () => { S.focused = i; syncFocus(); });
+    tiler.appendChild(pane);
+    panes.push(pane);
+    shareEls.push(pane.querySelector('.share'));
+    if (i < 2) {
+      const d = document.createElement('div');
+      d.className = 'divider';
+      d.dataset.edge = String(i);
+      d.setAttribute('role', 'separator');
+      d.setAttribute('aria-label', '窗格 ' + PANE_NAMES[i] + ' 与 ' + PANE_NAMES[i + 1] + ' 的分割条');
+      bindDivider(d, i);
+      tiler.appendChild(d);
+    }
+  }
+  mount.appendChild(tiler);
+
+  /* ---- 区块状态（各区块独立） ---- */
+  const S = {
+    policy,
+    base: [1, 1, 1],          // 调衡基础权重
+    att:  [0, 0, 0],          // 聚焦注意力 [0,1]
+    focused: -1,
+    shares: [1/3, 1/3, 1/3],  // 当前视觉占比
+    manual: [false, false, false],
+    manualUntil: 0,           // 候选 B：手动保护截止时刻
+    regress: null,            // 候选 B：{start,dur,from[]}
+    sliderSec: 30,
+    paused: false,            // 仅 V0
+    drag: null,
+    bounce: 0,
+    watch: null,              // 回弹观察窗：{t,committed,affected,done}
+    lastPre: null, preDrag: null,
+  };
+
+  function eff() { return S.base.map((b, i) => b * (1 + S.att[i] * BOOST)); }
+  function normalize(w) { const s = w.reduce((a, b) => a + b, 0) || 1; return w.map(v => v / s); }
+  function syncFocus() { panes.forEach((p, i) => p.classList.toggle('focused', S.focused === i)); }
+
+  function applyShares(t, idx) {
+    for (const i of idx) {
+      panes[i].style.flexGrow = (t[i] * GROW_TOTAL).toFixed(4);
+      S.shares[i] = t[i];
+      shareEls[i].textContent = Math.round(t[i] * 100) + '%';
+    }
+  }
+
+  /* ---- 分割条拖拽：pointer events + setPointerCapture + rAF ---- */
+  function bindDivider(d, edge) {
+    d.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      d.setPointerCapture(e.pointerId);
+      d.classList.add('active');
+      tiler.classList.add('is-dragging');      // 直接操纵：关闭过渡，指针直读
+      document.body.classList.add('no-select');
+      const startShares = S.shares.slice();
+      S.preDrag = startShares.slice();
+      const drag = { edge, x0: e.clientX, x: e.clientX, startShares, raf: 0, result: startShares.slice() };
+      S.drag = drag;
+      const apply = () => {
+        drag.raf = 0;
+        const width = tiler.getBoundingClientRect().width || 1;
+        const frac = (drag.x - drag.x0) / width;
+        const pair = drag.startShares[edge] + drag.startShares[edge + 1];
+        let a = Math.max(MIN_SHARE, Math.min(pair - MIN_SHARE, drag.startShares[edge] + frac));
+        const b = pair - a;
+        drag.result = drag.startShares.slice();
+        drag.result[edge] = a; drag.result[edge + 1] = b;
+        panes[edge].style.flexGrow = (a * GROW_TOTAL).toFixed(4);
+        panes[edge + 1].style.flexGrow = (b * GROW_TOTAL).toFixed(4);
+        S.shares[edge] = a; S.shares[edge + 1] = b;
+        shareEls[edge].textContent = Math.round(a * 100) + '%';
+        shareEls[edge + 1].textContent = Math.round(b * 100) + '%';
+      };
+      const move = (ev) => { drag.x = ev.clientX; if (!drag.raf) drag.raf = requestAnimationFrame(apply); };
+      const up = () => {
+        d.removeEventListener('pointermove', move);
+        d.removeEventListener('pointerup', up);
+        d.removeEventListener('pointercancel', up);
+        if (drag.raf) { cancelAnimationFrame(drag.raf); drag.raf = 0; apply(); }
+        d.classList.remove('active');
+        tiler.classList.remove('is-dragging'); // 恢复全局唯一 320ms 曲线
+        document.body.classList.remove('no-select');
+        S.drag = null;
+        commitDrag(edge, drag.result.slice());
+      };
+      d.addEventListener('pointermove', move);
+      d.addEventListener('pointerup', up);
+      d.addEventListener('pointercancel', up);
+    });
+  }
+
+  /* ---- 拖拽提交：各策略差异全在这里 ---- */
+  function commitDrag(edge, res) {
+    S.shares = res.slice();
+    S.lastPre = S.preDrag ? S.preDrag.slice() : res.slice();
+    S.watch = { t: performance.now(), committed: res.slice(), affected: [edge, edge + 1], done: false };
+    if (policy === 'manual-wins') {
+      S.manual[edge] = true; S.manual[edge + 1] = true;
+    } else if (policy === 'timeout') {
+      S.manual[edge] = true; S.manual[edge + 1] = true;
+      S.regress = null;
+      S.manualUntil = performance.now() + S.sliderSec * 1000;
+    } else if (policy === 'weight') {
+      /* 拖拽结果 → 权重修正系数：
+         取 base[i] = share[i] / (1 + att[i]×BOOST)，
+         使 base×(1+att×BOOST) 归一后恰好等于拖拽结果——
+         自动逻辑（聚焦抢占等）随后在用户布局之上继续工作。 */
+      for (let i = 0; i < 3; i++) S.base[i] = res[i] / (1 + S.att[i] * BOOST);
+    }
+    /* v0：故意不提交 —— 模型不知情，下个 balanceTick 按模型重写 → 回弹（复现缺陷） */
+    updateBadges();
+  }
+
+  /* ---- 回弹检测：松手 800ms 内被拖窗格向拖前位置回移 >2pp 即记一次 ---- */
+  function watchBounce(now) {
+    if (!S.watch || S.watch.done) return;
+    let bounced = false;
+    for (const i of S.watch.affected) {
+      const d = S.shares[i] - S.watch.committed[i];
+      if (Math.abs(d) > 0.02 && S.lastPre) {
+        const backDir = S.lastPre[i] - S.watch.committed[i];
+        if (Math.abs(backDir) > 0.02 && Math.sign(d) === Math.sign(backDir)) bounced = true;
+      }
+    }
+    if (bounced) {
+      S.bounce++; S.watch.done = true;
+      bounceChip.textContent = '回弹 ×' + S.bounce;
+      bounceChip.classList.add('hot', 'flash');
+      setTimeout(() => bounceChip.classList.remove('flash'), 660);
+    } else if (now - S.watch.t > 800) {
+      S.watch.done = true;
+    }
+  }
+
+  /* ---- balanceTick（每 500ms） ---- */
+  function tick() {
+    const now = performance.now();
+    /* 注意力演化（各策略一致）：聚焦窗格上升，其余衰减 */
+    for (let i = 0; i < 3; i++) {
+      const tgt = S.focused === i ? 1 : 0;
+      const r = S.focused === i ? ATT_UP : ATT_DOWN;
+      S.att[i] += (tgt - S.att[i]) * r;
+    }
+    watchBounce(now);
+    if (S.paused) { updateBadges(); return; }
+
+    const auto = normalize(eff());
+    let target = auto.slice();
+    let idx = [0, 1, 2];
+
+    if (policy === 'v0' || policy === 'weight') {
+      /* v0：完全按模型重写，无视拖拽（缺陷）；
+         weight：拖拽已被吸收进 base，照常按模型重写（特性）。 */
+      target = auto; idx = [0, 1, 2];
+    } else { /* manual-wins | timeout */
+      if (policy === 'timeout') {
+        if (S.regress) {
+          /* 线性插值渐进回归：from → auto，不瞬跳 */
+          const t = Math.min(1, (now - S.regress.start) / S.regress.dur);
+          target = [0, 1, 2].map(i => S.regress.from[i] + (auto[i] - S.regress.from[i]) * t);
+          if (t >= 1) { S.regress = null; S.manual = [false, false, false]; }
+          applyShares(target, [0, 1, 2]);
+          updateBadges();
+          return;
+        }
+        if (S.manual.some(m => m) && now >= S.manualUntil) {
+          /* 到期：记录起点，下个 tick 开始线性过渡 */
+          S.regress = { start: now, dur: REGRESS_MS, from: S.shares.slice() };
+          updateBadges();
+          return;
+        }
+      }
+      if (S.manual.some(m => m)) {
+        /* manual 窗格冻结当前占比，其余窗格在剩余空间内按 auto 重新归一 */
+        const rest = [0, 1, 2].filter(i => !S.manual[i]);
+        const restSum = rest.reduce((s, i) => s + auto[i], 0);
+        const mSum = [0, 1, 2].reduce((s, i) => s + (S.manual[i] ? S.shares[i] : 0), 0);
+        target = [0, 1, 2].map(i =>
+          S.manual[i] ? S.shares[i] : (restSum > 0 ? auto[i] / restSum * (1 - mSum) : S.shares[i]));
+        idx = rest;
+      }
+      /* 拖拽进行中：被拖边界两侧本 tick 不写，避免与手动互搏（v0 除外，故意复现冲突） */
+      if (S.drag) idx = idx.filter(i => i !== S.drag.edge && i !== S.drag.edge + 1);
+    }
+    applyShares(target, idx);
+    updateBadges();
+  }
+
+  /* ---- 状态徽标 ---- */
+  const bounceChip = section.querySelector('.bounce-chip');
+  const manualChip = section.querySelector('.manual-chip');
+  const stateChip  = section.querySelector('.state-chip');
+  const weightChip = section.querySelector('.weight-chip');
+
+  function manualList() {
+    const m = PANE_NAMES.filter((_, i) => S.manual[i]);
+    return m.length ? 'manual 窗格：' + m.join(', ') : 'manual 窗格：无';
+  }
+  function updateBadges() {
+    if (policy === 'manual-wins' && manualChip) {
+      manualChip.textContent = S.manual.some(m => m) ? manualList() : 'manual 窗格：无（全自动）';
+      manualChip.classList.toggle('hot', S.manual.some(m => m));
+    }
+    if (policy === 'timeout') {
+      const now = performance.now();
+      if (manualChip) {
+        manualChip.textContent = manualList();
+        manualChip.classList.toggle('hot', S.manual.some(m => m));
+      }
+      if (stateChip) {
+        if (S.regress) {
+          const t = Math.min(1, (now - S.regress.start) / S.regress.dur);
+          stateChip.textContent = '自动回归中 ' + Math.round(t * 100) + '%';
+          stateChip.className = 'chip state-chip warn';
+        } else if (S.manual.some(m => m) && now < S.manualUntil) {
+          stateChip.textContent = '手动保护剩余 ' + Math.max(1, Math.ceil((S.manualUntil - now) / 1000)) + 's';
+          stateChip.className = 'chip state-chip ok';
+        } else {
+          stateChip.textContent = '全自动（已回归）';
+          stateChip.className = 'chip state-chip';
+        }
+      }
+    }
+    if (policy === 'weight' && weightChip) {
+      weightChip.textContent = '权重 A ' + S.base[0].toFixed(2) +
+        ' · B ' + S.base[1].toFixed(2) + ' · C ' + S.base[2].toFixed(2);
+    }
+  }
+
+  /* ---- 重置布局 ---- */
+  let updatePauseBtn = () => {};
+  function reset() {
+    S.base = [1, 1, 1]; S.att = [0, 0, 0]; S.focused = -1;
+    S.manual = [false, false, false]; S.manualUntil = 0; S.regress = null;
+    S.watch = null; S.lastPre = null; S.preDrag = null;
+    S.bounce = 0; S.paused = false; S.drag = null;
+    bounceChip.textContent = '回弹 ×0';
+    bounceChip.classList.remove('hot');
+    syncFocus();
+    applyShares([1/3, 1/3, 1/3], [0, 1, 2]);
+    updatePauseBtn();
+    updateBadges();
+  }
+
+  const resetBtn = section.querySelector('.reset-btn');
+  if (resetBtn) resetBtn.addEventListener('click', reset);
+
+  if (policy === 'v0') {
+    const pauseBtn = section.querySelector('.pause-btn');
+    updatePauseBtn = () => { pauseBtn.textContent = S.paused ? '恢复 balanceTick' : '暂停 balanceTick'; };
+    pauseBtn.addEventListener('click', () => { S.paused = !S.paused; updatePauseBtn(); });
+    updatePauseBtn();
+  }
+  if (policy === 'timeout') {
+    const slider = section.querySelector('.dur-slider');
+    const valEl  = section.querySelector('.dur-val');
+    slider.addEventListener('input', () => {
+      S.sliderSec = SLIDER_STEPS[+slider.value];
+      valEl.textContent = S.sliderSec + 's';
+    });
+    const skipBtn = section.querySelector('.skip-btn');
+    if (skipBtn) skipBtn.addEventListener('click', () => {
+      if (S.manual.some(m => m)) S.manualUntil = performance.now() - 1; // 下个 tick 立即进入回归
+    });
+  }
+
+  /* ---- 启动 ---- */
+  applyShares(S.shares, [0, 1, 2]); // 初始即等分（与 CSS 默认一致，无动画）
+  updateBadges();
+  setInterval(tick, TICK_MS);
+}
+
+makeTiler('blk-v0', 'v0');
+makeTiler('blk-a', 'manual-wins');
+makeTiler('blk-b', 'timeout');
+makeTiler('blk-c', 'weight');
+</script>
+
+<div style="position:fixed;bottom:10px;right:10px;font:12px system-ui"><a href="./drag-resize-demo-v2.html" style="color:#4f8cff">→ V2（聚焦域手动优先·小M案）</a></div>
+</body>
+</html>

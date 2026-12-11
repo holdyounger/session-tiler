@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session Tiler · 蒙版内容方案提案索引（v3 调研）</title>
+<style>
+  :root { --bg:#121418; --panel:#1b1e24; --text:#e4e6ea; --muted:#9aa0aa; --faint:#5c636e; --border:#2a2f38; --accent:#4f8cff; }
+  [data-theme="light"] { --bg:#f2f3f6; --panel:#fff; --text:#242933; --muted:#5c636e; --faint:#9aa0aa; --border:#d9dce2; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; padding: 28px 36px 60px; }
+  h1 { font-size: 1.15em; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: .85em; }
+  h2 { font-size: .95em; margin: 28px 0 10px; color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; background: var(--panel); border-radius: 10px; overflow: hidden; font-size: .88em; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: .92em; }
+  tr:last-child td { border-bottom: 0; }
+  td.pname { white-space: nowrap; }
+  .pname b { display: block; }
+  .pname a { color: var(--accent); text-decoration: none; font-size: .88em; }
+  .pname a:hover { text-decoration: underline; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: .82em; margin-top: 2px; }
+  .t-blue { background: rgba(79,140,255,.16); color: #7aa7ff; }
+  .t-green { background: rgba(76,175,80,.16); color: #7cc47f; }
+  .t-amber { background: rgba(255,183,77,.16); color: #ffc266; }
+  .t-gray { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--muted); }
+  .pros { color: #7cc47f; } .cons { color: #ef9a9a; }
+  ul { margin: 6px 0; padding-left: 18px; }
+  li { margin: 2px 0; }
+  .note { margin-top: 18px; color: var(--muted); font-size: .82em; line-height: 1.7; }
+</style>
+</head>
+<body>
+<h1>Session Tiler · 蒙版内容方案提案索引</h1>
+<div class="sub">2026-12-06 · v3 调研产出 · <b style="color:#7cc47f">已拍板：P1 通知卡为主形态；P2-P4 技术保留，后期按需并入（决策记录见 同类设计调研.md §2.8）</b></div>
+
+<h2>四个范式级提案（打开即完整形态，五态并存）</h2>
+<table>
+  <tr><th style="width:170px">方案 / Demo</th><th>信息层级（从上到下）</th><th style="width:30%">优点 vs 代价</th><th style="width:18%">最适场景</th></tr>
+  <tr>
+    <td class="pname"><b>P1 通知卡</b><a href="mask-proposal-1.html">mask-proposal-1.html →</a><span class="tag t-blue">通知中心范式</span></td>
+    <td>状态色边条 → 会话名+时间 → <b>任务标题</b>（"AI 已回复你的问题"）→ <b>AI 回复摘要</b> → 时长+未读 → 动作提示（"点击查看回复 →"）</td>
+    <td><span class="pros">+ 决策链完整：要不要紧/什么事/内容/多久了/下一步 一屏闭环</span><br><span class="cons">− 标题是状态合成文案，非真实任务名</span></td>
+    <td>日常管理主形态；非技术协作者也能读</td>
+  </tr>
+  <tr>
+    <td class="pname"><b>P2 对话快照</b><a href="mask-proposal-2.html">mask-proposal-2.html →</a><span class="tag t-green">对话预览范式</span></td>
+    <td>会话名+时间 → <b>你：最后输入</b>（小气泡右）→ <b>AI：最后回复</b>（大气泡左，主视觉）→ 时长</td>
+    <td><span class="pros">+ 零认知转换，读对话即知上下文</span><br><span class="cons">− 真实插件"你问什么"数据不可得，落插件降级单边；气泡占空间</span></td>
+    <td>需要上下文判断"接着说什么"的场景</td>
+  </tr>
+  <tr>
+    <td class="pname"><b>P3 输出尾行</b><a href="mask-proposal-3.html">mask-proposal-3.html →</a><span class="tag t-amber">输出 tail 范式</span></td>
+    <td>会话名+时间 → <b>最新 3 行原文</b>（❯你 ▸AI ！系统，等宽）→ 状态行（✓完成/✗失败/▊执行中/⏸等你）→ 时长</td>
+    <td><span class="pros">+ 信息零加工，工程感强，work/reply 通用</span><br><span class="cons">− 非技术向可读性弱；原文可能含噪音</span></td>
+    <td>值班监控屏；多 agent 并行作业观察</td>
+  </tr>
+  <tr>
+    <td class="pname"><b>P4 信息栏（去遮罩）</b><a href="mask-proposal-4.html">mask-proposal-4.html →</a><span class="tag t-gray">去遮罩范式</span></td>
+    <td>窗格顶常驻一条信息栏：状态点+会话名+<b>最新消息</b>+未读+时长；<b>下层聊天内容直接可见</b></td>
+    <td><span class="pros">+ 内容零遮挡，"确认"成本归零；信息密度最高</span><br><span class="cons">− 非活动格与活动格视觉区分变弱；隐私感下降（旁边有人时全可见）</span></td>
+    <td>单人大屏多会话；信任环境（无旁觀者）</td>
+  </tr>
+</table>
+
+<h2>选择建议（产品视角）</h2>
+<ul>
+  <li>只选一个做日常主形态 → <b>P1</b>（决策链最完整，落插件数据全部可得）</li>
+  <li>你最在意"上次对话说了什么" → <b>P2</b>（但注意用户侧数据边界，落插件只有 AI 侧）</li>
+  <li>值班屏/工程向 → <b>P3</b>；单人信任环境大屏 → <b>P4</b></li>
+  <li>组合可能：P1 为主 + P4 的信息栏思想（窗格头常驻），两者不冲突</li>
+</ul>
+
+<div class="note">
+  数据边界（落插件）：可用 = <code>lastAssistantMessage.text</code>（AI 最后回复全文）、<code>lastMessagePreview</code>、<code>derivedTitle</code>、<code>activitySummary.text</code>、<code>status/hasActiveRun/unread/lastActivityAt</code>；不可得 = 用户最后输入（SessionRow 无此字段）。Demo 中用户侧内容为演示种子，落插件时相关槽位降级隐藏。<br>
+  状态时长语义沿用 v2：已跑/已等/已失败/闲置 + 强度条（绿→琥珀→红）。
+</div>
+</body>
+</html>

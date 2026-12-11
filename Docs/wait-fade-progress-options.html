@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wait-fade · 年龄进度条方案对比</title>
+<style>
+  :root{
+    --bg:#14161a; --panel:#1b1e24; --hairline:rgba(255,255,255,.09);
+    --text:#e4e6ea; --text2:#9aa0aa; --mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;padding:24px}
+  h1{font-size:18px;font-weight:600;margin:0 0 6px}
+  .lockline{font-size:12px;color:var(--text2);margin-bottom:14px}
+  .lockline b{color:var(--text);font-weight:500}
+  /* 全局控制 */
+  .ctrl{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--hairline);border-radius:10px;padding:12px 16px;margin-bottom:22px}
+  .ctrl input[type=range]{flex:1;min-width:220px;accent-color:#4f8cff}
+  .ctrl button{background:#2a2f38;border:1px solid var(--hairline);color:var(--text);border-radius:8px;padding:5px 14px;font-size:13px;cursor:pointer}
+  .ctrl button:hover{background:#323845}
+  .ctrl .elapsed{font-family:var(--mono);font-size:13px;color:var(--text);min-width:110px;font-variant-numeric:tabular-nums}
+  .ctrl .hint{font-size:12px;color:var(--text2)}
+  /* 方案区块 */
+  .opt{border:1px solid var(--hairline);border-radius:12px;padding:16px 18px 18px;margin-bottom:22px;background:var(--panel)}
+  .opt-head{display:flex;align-items:baseline;gap:10px;margin-bottom:4px}
+  .opt-tag{font-family:var(--mono);font-size:11px;color:#0d1117;background:#8ea0b8;border-radius:4px;padding:1px 7px}
+  .opt-title{font-size:15px;font-weight:600}
+  .opt-note{font-size:12px;color:var(--text2);margin:0 0 14px}
+  .cards{display:flex;gap:14px;flex-wrap:wrap}
+  /* 仿真蒙版卡（真机 P1 通知卡风格，深色） */
+  .card{position:relative;width:236px;min-height:132px;border-radius:10px;padding:12px 12px 10px 17px;overflow:hidden;display:flex;flex-direction:column;gap:5px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+  .card .head{display:flex;align-items:center;gap:6px;min-height:22px}
+  .card .dot{flex:none;width:8px;height:8px;border-radius:50%}
+  .card .dot.glow{box-shadow:0 0 6px currentColor}
+  .card .name{flex:1;min-width:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card .tiermark{flex:none;font-family:var(--mono);font-size:10px;color:var(--text2);font-variant-numeric:tabular-nums}
+  .card .meta{font-size:11px;color:var(--text2)}
+  .card .meta .sat{font-family:var(--mono);font-variant-numeric:tabular-nums;color:#7d8590}
+  .card .preview{font-size:12px;color:#c3c8d0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  /* 左条（P-A/P-D 分段进度形态 & 其余方案衰减形态共用载体） */
+  .card .barL{position:absolute;left:0;top:0;bottom:0;width:5px;display:flex;flex-direction:column}
+  .card .barL.segs{width:8px;gap:2px;padding:2px 0}
+  .card .barL.segs .seg{flex:1;border-radius:0 2px 2px 0}
+  .card .barL.plain{background:var(--side)}
+  /* 右缘进度条（P-B） */
+  .card .barR{position:absolute;right:0;top:0;bottom:0;width:4px;display:flex;flex-direction:column;gap:2px;padding:2px 0}
+  .card .barR .seg{flex:1;border-radius:2px 0 0 2px}
+  /* 底部年龄条（P-C） */
+  .card .barB{display:flex;gap:2px;height:4px;border-radius:2px;overflow:hidden}
+  .card .barB .seg{flex:1;background:rgba(255,255,255,.07)}
+  .card .barB .seg.on{background:var(--side)}
+  .pros{font-size:12px;color:var(--text2);margin:12px 0 0}
+  .pros b{color:var(--text);font-weight:500}
+</style>
+</head>
+<body>
+<h1>wait-fade · 年龄进度条方案对比</h1>
+<div class="lockline">存档页：方案已并入全功能基座（曲线 D·六档渐进 + 年龄载体 radio）—— 返回 <a href="wait-saturation-demo.html" style="color:#4f8cff">wait-saturation-demo.html（全功能基座）</a></div>
+<p class="lockline">锁定口径：<b>饱和度衰减七级因子</b> [1, .82, .66, .52, .38, .24, .12]，锚点 <b>5 / 10 / 15 / 20 / 25 / 30 分钟</b>（≥30min 地板 S=12%，hue 保留、只降饱和+亮度补偿 ≤+8pp）；衰减面=左边条+状态点；时长轴 work=运行 / err=出错距今 / 其余=等待。五方案只差「年龄可视化载体」，供拍板后实施。</p>
+<div class="ctrl">
+  <button id="wf-pause" type="button">⏸ 暂停</button>
+  <button id="wf-reset" type="button">↺ 重置</button>
+  <input id="wf-scrub" type="range" min="0" max="60" step="1" value="0" aria-label="模拟经过时间">
+  <span class="elapsed" id="wf-elapsed">经过 0 min</span>
+  <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2)">地板 S <input id="wf-sfloor" type="range" min="10" max="45" step="5" value="12" style="width:90px;accent-color:#4caf50"><span id="wf-sfloor-v" style="font-family:var(--mono);color:var(--text)">12%</span></label>
+  <span class="hint">加速时钟 1 秒 = 1 分钟；拖动 = 直接拨钟（自动暂停）</span>
+</div>
+
+<!-- P-A 边条进度条 -->
+<div class="opt" data-opt="pa">
+  <div class="opt-head"><span class="opt-tag">wait-fade P-A</span><span class="opt-title">边条进度条（原地改造）</span></div>
+  <p class="opt-note">左侧状态边条 5→8px 改为 6 段年龄进度（每段 5min，随时长逐段点亮），色=状态 hue <b>恒定不衰减</b>；状态点照七级因子衰减。</p>
+  <div class="cards" data-mode="segsHueConst"></div>
+  <p class="pros"><b>优点</b>：位置零新增、年龄一眼可数段；<b>代价</b>：失去「边条色淡=旧」的直觉，段亮=旧需适应。</p>
+</div>
+
+<!-- P-B 右缘细进度条 -->
+<div class="opt" data-opt="pb">
+  <div class="opt-head"><span class="opt-tag">wait-fade P-B</span><span class="opt-title">右缘细进度条（双通道并存）</span></div>
+  <p class="opt-note">左边条照旧承载饱和衰减（hue 保留）；右缘新增 4px 垂直条：中性暗轨 + 状态 hue 填充，5 分钟刻度缺口。</p>
+  <div class="cards" data-mode="barRFade"></div>
+  <p class="pros"><b>优点</b>：衰减直觉保留、进度条独立不抢语义；<b>代价</b>：左右双条视觉元素多一格。</p>
+</div>
+
+<!-- P-C 底部年龄条 -->
+<div class="opt" data-opt="pc">
+  <div class="opt-head"><span class="opt-tag">wait-fade P-C</span><span class="opt-title">底部年龄条（强度条改造）</span></div>
+  <p class="opt-note">复用底部强度条位置，语义改为纯年龄：30min 窗口 6 横段逐段点亮（状态 hue）；左边条+状态点照七级因子衰减。</p>
+  <div class="cards" data-mode="barB"></div>
+  <p class="pros"><b>优点</b>：不新增边缘元素、横段读数自然；<b>代价</b>：底部条原「DUR_CAPS 强度」语义被替换。</p>
+</div>
+
+<!-- P-D 纯进度条 -->
+<div class="opt" data-opt="pd">
+  <div class="opt-head"><span class="opt-tag">wait-fade P-D</span><span class="opt-title">纯进度条（一个通道一个任务）</span></div>
+  <p class="opt-note">完全去掉饱和衰减（六态恒全饱和），年龄信息<b>只</b>靠边条进度段承载——unslop 极致对照组。</p>
+  <div class="cards" data-mode="segsNoFade"></div>
+  <p class="pros"><b>优点</b>：色彩零噪声、语义最干净；<b>代价</b>：放弃「色淡=旧」通道，纯靠段数读年龄。</p>
+</div>
+
+<!-- P-E mono 档位标 -->
+<div class="opt" data-opt="pe">
+  <div class="opt-head"><span class="opt-tag">wait-fade P-E</span><span class="opt-title">mono 档位标（文本通道对照）</span></div>
+  <p class="opt-note">不加进度条，头行右侧 quiet mono 档位标（0-5' / 5-10' / … / 30'+）；左边条+状态点照七级因子衰减。</p>
+  <div class="cards" data-mode="tierText"></div>
+  <p class="pros"><b>优点</b>：零视觉新增、精确无歧义；<b>代价</b>：文本要读，扫视不如色/几何快。</p>
+</div>
+
+<script>
+/* ===== 锁定口径模型（与 src/wait-fade.ts 同构，锚点/因子为拍板值） ===== */
+'use strict';
+var WF = {
+  ANCHORS: [5, 10, 15, 20, 25, 30],
+  FACTORS: [1, .82, .66, .52, .38, .24, .12],
+  S_FLOOR: 12,
+  L_CAP: 8,
+  TIERS: ["0-5'", "5-10'", "10-15'", "15-20'", "20-25'", "25-30'", "30'+"]
+};
+
+/**
+ * @brief 按时长映射衰减档位（0-6）
+ * @param {number} min 状态时长（分钟）
+ * @return {number} 档位；负值/NaN 兜底 0
+ */
+function wfAgeStep(min) {
+  if (!isFinite(min) || min < WF.ANCHORS[0]) return 0;
+  for (var i = 1; i < WF.ANCHORS.length; i++) {
+    if (min < WF.ANCHORS[i]) return i;
+  }
+  return WF.ANCHORS.length;
+}
+
+/** hex → {h,s,l}（sRGB HSL，取整） */
+function wfHexToHsl(hex) {
+  var r = parseInt(hex.slice(1, 3), 16) / 255,
+      g = parseInt(hex.slice(3, 5), 16) / 255,
+      b = parseInt(hex.slice(5, 7), 16) / 255;
+  var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  var l = (max + min) / 2, h = 0, s = 0;
+  if (d !== 0) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    if (max === r) h = 60 * (((g - b) / d) % 6);
+    else if (max === g) h = 60 * ((b - r) / d + 2);
+    else h = 60 * ((r - g) / d + 4);
+  }
+  if (h < 0) h += 360;
+  return { h: Math.round(h), s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+
+/**
+ * @brief 按档位降饱和（hue 保留；S 地板只降不抬；L 补偿 ≤ +8pp）
+ * @param {string} hex 原色
+ * @param {number} step 档位 0-6
+ * @return {string} hsl() 串
+ */
+function wfFade(hex, step) {
+  var c = wfHexToHsl(hex);
+  if (c.s <= WF.S_FLOOR) return 'hsl(' + c.h + ', ' + c.s + '%, ' + c.l + '%)';
+  var st = Math.max(0, Math.min(WF.FACTORS.length - 1, Math.round(step)));
+  var sN = Math.max(WF.S_FLOOR, Math.round(c.s * WF.FACTORS[st]));
+  var lN = Math.min(c.l + WF.L_CAP, c.l + 2 * st);
+  return 'hsl(' + c.h + ', ' + sN + '%, ' + lN + '%)';
+}
+
+/** 档位文本（P-E） */
+function wfTierText(min) {
+  return WF.TIERS[wfAgeStep(min)];
+}
+
+/* ===== 六态真机基准（src/control-ui.ts MASK_CSS 同源） ===== */
+var STATES = {
+  work:    { label: '工作中',     side: '#4caf50', dot: '#4caf50', glow: true,  bg: 'linear-gradient(180deg,#1e3024,#182a1e)', name: 'engine-rasp-3' },
+  waitsub: { label: '子任务执行中', side: '#26a69a', dot: '#26a69a', glow: true,  bg: 'linear-gradient(180deg,#122b2e,#0e2326)', name: '内 7' },
+  waityou: { label: '等你输入',   side: '#ffb74d', dot: '#ffb74d', glow: false, bg: 'linear-gradient(180deg,#2f2713,#292210)', name: '内 1' },
+  reply:   { label: '有新回复',   side: '#4f8cff', dot: 'rgba(127,127,127,.5)', glow: false, bg: 'linear-gradient(180deg,#332a14,#2c2410)', name: 'docs 线' },
+  err:     { label: '出错',       side: '#ef5350', dot: '#ef5350', glow: false, bg: 'linear-gradient(180deg,#361d1d,#2e1818)', name: 'build 失败' },
+  idle:    { label: '空闲',       side: '#5c636e', dot: 'rgba(127,127,127,.5)', glow: false, bg: 'linear-gradient(180deg,#232830,#1e232b)', name: '兜底会话' }
+};
+/* 样例卡：六态 × 六档覆盖（2/8/13/18/24/31 → 档 0/1/2/3/4/6） */
+var SAMPLES = [
+  { key: 'work',    base: 2 },
+  { key: 'waitsub', base: 8 },
+  { key: 'waityou', base: 13 },
+  { key: 'reply',   base: 18 },
+  { key: 'err',     base: 24 },
+  { key: 'idle',    base: 31 }
+];
+
+/** @param {number} t 总时长（分钟） @return {number} 6 段中已点亮段数（部分段用透明度表达） */
+function wfSegFill(t) {
+  var full = Math.floor(Math.min(t, 30) / 5);
+  var frac = t < 30 ? (t % 5) / 5 : 0;
+  return { full: full, frac: frac };
+}
+
+/** 构造一张仿真蒙版卡 DOM */
+function wfCard(mode) {
+  var card = document.createElement('div');
+  card.className = 'card';
+  var head = document.createElement('div');
+  head.className = 'head';
+  var dot = document.createElement('span');
+  dot.className = 'dot';
+  var name = document.createElement('span');
+  name.className = 'name';
+  var tiermark = document.createElement('span');
+  tiermark.className = 'tiermark';
+  head.append(dot, name, tiermark);
+  var meta = document.createElement('div');
+  meta.className = 'meta';
+  var preview = document.createElement('div');
+  preview.className = 'preview';
+  preview.textContent = '输出预览行：子任务跑批中 · 第 3/7 批…';
+  var barB = document.createElement('div');
+  barB.className = 'barB';
+  for (var i = 0; i < 6; i++) barB.appendChild(document.createElement('span')).className = 'seg';
+  card.append(head, meta, preview, barB);
+  return { card: card, dot: dot, name: name, tiermark: tiermark, meta: meta, barB: barB };
+}
+
+/** 左条：plain（衰减形态）或 segs（进度形态） */
+function wfBarL(mode) {
+  var el = document.createElement('div');
+  if (mode === 'segsHueConst' || mode === 'segsNoFade') {
+    el.className = 'barL segs';
+    for (var i = 0; i < 6; i++) el.appendChild(document.createElement('span')).className = 'seg';
+  } else {
+    el.className = 'barL plain';
+  }
+  return el;
+}
+
+/** 右缘进度条（P-B） */
+function wfBarR() {
+  var el = document.createElement('div');
+  el.className = 'barR';
+  for (var i = 0; i < 6; i++) el.appendChild(document.createElement('span')).className = 'seg';
+  return el;
+}
+
+/** 渲染一块方案区 */
+function wfRenderOpt(block, elapsed) {
+  var mode = block.getAttribute('data-mode');
+  var cards = block.querySelector('.cards');
+  var built = block.__wfCards;
+  if (!built) {
+    built = [];
+    for (var i = 0; i < SAMPLES.length; i++) {
+      var parts = wfCard(mode);
+      parts.card.prepend(wfBarL(mode === 'barRFade' ? 'plain' : mode));
+      if (mode === 'barRFade') parts.card.append(wfBarR());
+      cards.appendChild(parts.card);
+      built.push(parts);
+    }
+    block.__wfCards = built;
+  }
+  for (var j = 0; j < SAMPLES.length; j++) {
+    var s = STATES[SAMPLES[j].key];
+    var t = SAMPLES[j].base + elapsed;
+    var step = wfAgeStep(t);
+    var p = built[j];
+    var noFade = (mode === 'segsNoFade');
+    var fadeStep = noFade ? 0 : step;
+    var sideCol = noFade ? s.side : wfFade(s.side, fadeStep);
+    var dotCol = noFade ? s.dot : (SAMPLES[j].key === 'reply' || SAMPLES[j].key === 'idle' ? s.dot : wfFade(s.dot, fadeStep));
+    p.card.style.background = s.bg;
+    /* 左条 */
+    var barL = p.card.querySelector('.barL');
+    if (barL.classList.contains('segs')) {
+      var fill = wfSegFill(t);
+      var segs = barL.children;
+      for (var k = 0; k < 6; k++) {
+        var seg = segs[k];
+        seg.style.background = k < fill.full ? sideCol : 'rgba(255,255,255,.08)';
+        seg.style.opacity = (k === fill.full && fill.frac > 0) ? String(0.25 + 0.75 * fill.frac) : '1';
+      }
+    } else {
+      barL.style.background = sideCol;
+    }
+    /* 右缘进度条（P-B）：中性暗轨 + 状态 hue 填充 */
+    var barR = p.card.querySelector('.barR');
+    if (barR) {
+      var fillR = wfSegFill(t);
+      var segsR = barR.children;
+      for (var m = 0; m < 6; m++) {
+        segsR[m].style.background = m < fillR.full ? s.side : 'rgba(255,255,255,.07)';
+        segsR[m].style.opacity = (m === fillR.full && fillR.frac > 0) ? String(0.2 + 0.6 * fillR.frac) : (m < fillR.full ? '.6' : '1');
+      }
+    }
+    /* 底部年龄条（P-C 专用：语义替换） */
+    if (mode === 'barB') {
+      var fillB = wfSegFill(t);
+      var segsB = p.barB.children;
+      for (var n = 0; n < 6; n++) {
+        segsB[n].className = 'seg' + (n < fillB.full ? ' on' : '');
+        segsB[n].style.opacity = (n === fillB.full && fillB.frac > 0) ? String(0.25 + 0.75 * fillB.frac) : '1';
+      }
+    } else {
+      for (var q = 0; q < 6; q++) { p.barB.children[q].className = 'seg'; p.barB.children[q].style.opacity = '1'; }
+    }
+    /* 状态点 */
+    p.dot.style.background = dotCol;
+    p.dot.style.color = typeof dotCol === 'string' && dotCol.indexOf('hsl') === 0 ? dotCol : s.side;
+    p.dot.classList.toggle('glow', s.glow && !noFade && step === 0);
+    /* 文本 */
+    p.name.textContent = s.label + ' · ' + s.name;
+    p.tiermark.textContent = mode === 'tierText' ? wfTierText(t) : '';
+    p.meta.innerHTML = (SAMPLES[j].key === 'work' ? '已跑 ' : '等了 ') + Math.round(t) + ' 分 <span class="sat">S ' + (noFade ? 100 : Math.round(wfHexToHsl(s.side).s * WF.FACTORS[step])) + '%</span>';
+  }
+}
+
+/* ===== 全局时钟与初始化 ===== */
+var wfElapsed = 0;
+var wfPaused = false;
+function wfRenderAll() {
+  document.getElementById('wf-elapsed').textContent = '经过 ' + wfElapsed + ' min';
+  document.getElementById('wf-scrub').value = String(Math.min(60, wfElapsed));
+  var blocks = document.querySelectorAll('.opt');
+  for (var i = 0; i < blocks.length; i++) wfRenderOpt(blocks[i], wfElapsed);
+}
+document.getElementById('wf-pause').addEventListener('click', function () {
+  wfPaused = !wfPaused;
+  this.textContent = wfPaused ? '▶ 继续' : '⏸ 暂停';
+});
+document.getElementById('wf-reset').addEventListener('click', function () {
+  wfElapsed = 0; wfRenderAll();
+});
+document.getElementById('wf-scrub').addEventListener('input', function () {
+  wfElapsed = Number(this.value); wfPaused = true;
+  document.getElementById('wf-pause').textContent = '▶ 继续';
+  wfRenderAll();
+});
+document.getElementById('wf-sfloor').addEventListener('input', function () {
+  WF.S_FLOOR = Number(this.value);
+  document.getElementById('wf-sfloor-v').textContent = this.value + '%';
+  wfRenderAll();
+});
+setInterval(function () {
+  if (wfPaused || wfElapsed >= 60) return;
+  wfElapsed += 1; wfRenderAll();
+}, 1000);
+wfRenderAll();
+</script>
+</body>
+</html>

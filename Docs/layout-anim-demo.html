@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>Session Tiler · 布局动画方案对比</title>
+<style>
+:root {
+  --bg: #16181d;
+  --panel: #232830;
+  --panel-2: #2a3040;
+  --border: #2f3542;
+  --text: #d7dce3;
+  --dim: #8b93a1;
+  --accent: #4f8cff;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ========== 方案参数（S1-S4，由 --d / --ease / --delay 驱动全部过渡） ========== */
+.stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+  padding: 12px 18px 16px;
+  --d: 320ms;
+  --ease: cubic-bezier(.22,.8,.3,1);
+  --delay: 0ms;
+}
+.stage.s1 { --d: 320ms; --ease: cubic-bezier(.22,.8,.3,1); --delay: 0ms; }
+.stage.s2 { --d: 200ms; --ease: cubic-bezier(.33,.66,.66,1); --delay: 0ms; }
+.stage.s3 { --d: 240ms; --ease: cubic-bezier(.22,.8,.3,1); --delay: 60ms; }
+.stage.s3 .cell.focused { --d: 280ms; --delay: 0ms; } /* 目标面板立即动，其余错峰跟随 */
+.stage.s4 { --d: 450ms; --ease: cubic-bezier(.22,.9,.26,1); --delay: 0ms; }
+/* 无障碍兜底：勾选后全部过渡关闭（瞬时到位） */
+.stage.reduced .cell,
+.stage.reduced .cell * { transition: none !important; }
+
+/* ========== 顶部控制区 ========== */
+header { flex: none; padding: 12px 18px 10px; border-bottom: 1px solid var(--border); }
+.row1 { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: .2px; }
+.schemes { display: flex; gap: 8px; flex-wrap: wrap; }
+.sbtn {
+  background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 12px; font-size: 12.5px; cursor: pointer;
+}
+.sbtn .param { color: var(--dim); font-size: 10.5px; margin-left: 5px; font-family: Consolas, monospace; }
+.sbtn:hover { border-color: #3a4150; }
+.sbtn.on { border-color: var(--accent); background: rgba(79,140,255,.13); color: var(--accent); }
+.sbtn.on .param { color: rgba(79,140,255,.75); }
+.row2 { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
+.desc { flex: 1 1 320px; margin: 0; font-size: 12.5px; color: var(--dim); }
+.controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cbtn {
+  background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 7px;
+  padding: 5px 11px; font-size: 12px; cursor: pointer;
+}
+.cbtn:hover { border-color: #3a4150; }
+.chk { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--dim); cursor: pointer; }
+.chk input { accent-color: var(--accent); cursor: pointer; }
+.hint { font-size: 11px; color: #6b7280; }
+
+/* ========== split 视图（与真实实现同构：flex column + flex-grow + min-height） ========== */
+.col { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.cell {
+  position: relative;
+  flex: 1 1 0;              /* grow 实际值由 JS 内联驱动（聚焦分档 / 调衡权重） */
+  min-height: 140px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+  transition:
+    flex-grow var(--d) var(--ease) var(--delay),
+    min-height var(--d) var(--ease) var(--delay),
+    border-color var(--d) var(--ease),
+    box-shadow var(--d) var(--ease);
+}
+.cell.focused {
+  border-color: rgba(79,140,255,.65);
+  box-shadow: 0 0 0 1px rgba(79,140,255,.3), 0 6px 22px rgba(79,140,255,.1);
+}
+.msgs {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 6px 12px 12px; overflow: hidden; min-height: 0;
+  transition: opacity var(--d) var(--ease) var(--delay);
+}
+.cell.minimized .msgs { opacity: 0; }
+
+.cell-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px; }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.dot.active { background: #46b881; }
+.dot.working { background: #e8a33d; }
+.dot.idle { background: #6b7280; }
+.name {
+  flex: 0 1 auto; min-width: 0;
+  font-size: 13px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.badge { flex: none; margin-left: auto; font-size: 10.5px; line-height: 1; padding: 4px 8px; border-radius: 999px; }
+.badge.active { color: #46b881; background: rgba(70,184,129,.13); border: 1px solid rgba(70,184,129,.3); }
+.badge.working { color: #e8a33d; background: rgba(232,163,61,.13); border: 1px solid rgba(232,163,61,.3); }
+.badge.idle { color: var(--dim); background: rgba(139,147,161,.1); border: 1px solid rgba(139,147,161,.28); }
+.dbg {
+  flex: none;
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 10.5px; color: var(--dim);
+  background: rgba(0,0,0,.28); padding: 3px 6px; border-radius: 5px;
+}
+.msg { max-width: 94%; padding: 5px 10px; border-radius: 8px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg.user { align-self: flex-end; background: rgba(79,140,255,.15); border: 1px solid rgba(79,140,255,.26); }
+.msg.ai { align-self: flex-start; background: var(--panel-2); border: 1px solid var(--border); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="row1">
+    <h1>Session Tiler · 布局动画方案对比</h1>
+    <nav class="schemes" aria-label="方案切换">
+      <button class="sbtn" id="btn-s1" data-s="s1">S1 柔和同步<span class="param">320ms</span></button>
+      <button class="sbtn" id="btn-s2" data-s="s2">S2 利落跟手<span class="param">200ms</span></button>
+      <button class="sbtn" id="btn-s3" data-s="s3">S3 目标优先错峰<span class="param">280/240+60ms</span></button>
+      <button class="sbtn" id="btn-s4" data-s="s4">S4 电影感慢档<span class="param">450ms</span></button>
+    </nav>
+  </div>
+  <div class="row2">
+    <p class="desc" id="desc"></p>
+    <div class="controls">
+      <button class="cbtn" id="btn-rebalance">模拟后台调衡</button>
+      <button class="cbtn" id="btn-reset">重置布局</button>
+      <label class="chk"><input type="checkbox" id="chk-reduced">prefers-reduced-motion 兜底</label>
+      <span class="hint">点格子＝聚焦（再点取消）· 快速连点可观察中断续接</span>
+    </div>
+  </div>
+</header>
+
+<main id="stage" class="stage s1">
+  <div class="col">
+    <section class="cell" data-status="active" role="button" tabindex="0" aria-pressed="false">
+      <div class="cell-head">
+        <span class="dot active"></span>
+        <span class="name">session-a1f3 · webchat</span>
+        <span class="badge active">active</span>
+        <span class="dbg">grow 1.00 · minh 140px</span>
+      </div>
+      <div class="msgs">
+        <div class="msg user">把 dashboard 的图表刷新一下</div>
+        <div class="msg ai">已刷新，4 个面板耗时 1.2s</div>
+      </div>
+    </section>
+    <section class="cell" data-status="working" role="button" tabindex="0" aria-pressed="false">
+      <div class="cell-head">
+        <span class="dot working"></span>
+        <span class="name">session-b7k2 · discord</span>
+        <span class="badge working">working</span>
+        <span class="dbg">grow 1.00 · minh 140px</span>
+      </div>
+      <div class="msgs">
+        <div class="msg user">跑一遍 e2e 回归</div>
+        <div class="msg ai">正在执行 42 个用例…</div>
+      </div>
+    </section>
+  </div>
+  <div class="col">
+    <section class="cell" data-status="active" role="button" tabindex="0" aria-pressed="false">
+      <div class="cell-head">
+        <span class="dot active"></span>
+        <span class="name">session-c9d4 · webchat</span>
+        <span class="badge active">active</span>
+        <span class="dbg">grow 1.00 · minh 140px</span>
+      </div>
+      <div class="msgs">
+        <div class="msg user">看看昨晚的 CI 日志</div>
+        <div class="msg ai">main 流水线已通过 ✓ 12m03s</div>
+      </div>
+    </section>
+    <section class="cell" data-status="working" role="button" tabindex="0" aria-pressed="false">
+      <div class="cell-head">
+        <span class="dot working"></span>
+        <span class="name">session-d2e8 · telegram</span>
+        <span class="badge working">working</span>
+        <span class="dbg">grow 1.00 · minh 140px</span>
+      </div>
+      <div class="msgs">
+        <div class="msg user">整理今天的待办</div>
+        <div class="msg ai">抓取中：3 个来源…</div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const stage = document.getElementById("stage");
+  const cells = Array.from(document.querySelectorAll(".cell"));
+  const desc = document.getElementById("desc");
+  const schemeBtns = Array.from(document.querySelectorAll(".sbtn"));
+
+  const DESCS = {
+    s1: "S1 柔和同步 — 全部面板同曲线同速（flex-grow / min-height 均 320ms cubic-bezier(.22,.8,.3,1)），整体感强、无错落。推荐：日常默认档。",
+    s2: "S2 利落跟手 — 200ms cubic-bezier(.33,.66,.66,1) 短时程，反馈即时、几乎无迟滞。推荐：键盘高频切换、重跟手。",
+    s3: "S3 目标优先错峰 — 目标面板 280ms 立即动，其余面板 60ms 延迟 + 240ms 跟随，引导视线焦点。推荐：聚焦切换频繁、要突出目标格。",
+    s4: "S4 电影感慢档 — 450ms cubic-bezier(.22,.9,.26,1) 舒展长曲线，动作有仪式感。推荐：演示 / 录屏场景。"
+  };
+
+  /* 真实分档复刻：目标格 minh 200px；其余细条 52px；working 状态格 88px */
+  const TIER = {
+    focusedGrow: 6.5, focusedMinH: 200,
+    barGrow: 0.35, barMinH: 52,
+    workGrow: 0.55, workMinH: 88,
+    baseMinH: 140
+  };
+
+  let scheme = "s1";
+  let focused = -1;                  /* -1 = 无聚焦 */
+  let balanced = [1, 1, 1, 1];       /* 非聚焦态的 grow（「模拟后台调衡」改写这里） */
+
+  function tierOf(i) {
+    if (focused === i) return { grow: TIER.focusedGrow, minh: TIER.focusedMinH };
+    if (focused >= 0) {
+      const working = cells[i].dataset.status === "working";
+      return working
+        ? { grow: TIER.workGrow, minh: TIER.workMinH }
+        : { grow: TIER.barGrow, minh: TIER.barMinH };
+    }
+    return { grow: balanced[i], minh: TIER.baseMinH };
+  }
+
+  function apply() {
+    cells.forEach((el, i) => {
+      const t = tierOf(i);
+      el.style.flexGrow = String(t.grow);
+      el.style.minHeight = t.minh + "px";
+      el.classList.toggle("focused", focused === i);
+      el.classList.toggle("minimized", focused >= 0 && focused !== i);
+      el.setAttribute("aria-pressed", focused === i ? "true" : "false");
+      el.querySelector(".dbg").textContent = "grow " + t.grow.toFixed(2) + " · minh " + t.minh + "px";
+    });
+  }
+
+  function setScheme(s) {
+    scheme = s;
+    stage.classList.remove("s1", "s2", "s3", "s4");
+    stage.classList.add(s);
+    schemeBtns.forEach(b => b.classList.toggle("on", b.dataset.s === s));
+    desc.textContent = DESCS[s];
+  }
+
+  cells.forEach((el, i) => {
+    el.addEventListener("click", () => {
+      focused = focused === i ? -1 : i;   /* 再点取消；连续快速点击由 CSS transition 天然中断续接 */
+      apply();
+    });
+    el.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click(); }
+    });
+  });
+
+  schemeBtns.forEach(b => b.addEventListener("click", () => setScheme(b.dataset.s)));
+
+  document.getElementById("btn-rebalance").addEventListener("click", () => {
+    cells.forEach((el, i) => {
+      if (focused === i) return;          /* 只动非聚焦格，演示被动调衡场景 */
+      balanced[i] = Number((0.7 + Math.random() * 1.1).toFixed(2));
+    });
+    apply();
+  });
+
+  document.getElementById("btn-reset").addEventListener("click", () => {
+    focused = -1;
+    balanced = [1, 1, 1, 1];
+    apply();
+  });
+
+  const chk = document.getElementById("chk-reduced");
+  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function syncReduced() { stage.classList.toggle("reduced", chk.checked); }
+  chk.checked = mq.matches;               /* 初始跟随系统偏好，可手动覆盖演示 */
+  if (typeof mq.addEventListener === "function") {
+    mq.addEventListener("change", () => { chk.checked = mq.matches; syncReduced(); });
+  }
+  chk.addEventListener("change", syncReduced);
+
+  setScheme("s1");
+  apply();
+})();
+</script>
+</body>
+</html>

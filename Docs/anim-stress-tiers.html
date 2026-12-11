@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>动画压力分档测试 —— 哪一档开始卡，瓶颈就在哪层</title>
+<!--
+  anim-stress-tiers（2026-12-07 · sess:943 环境判别）
+  用法：从上往下逐档开启，眼睛盯色块：
+  T1 合成器动画（transform，GPU 路径）卡 → 浏览器/GPU 环境问题
+  T2 大量合成层卡 → 层数压力（正常机器应能扛）
+  T3 重绘负载（大模糊/阴影）卡 → paint 压力（中等正常）
+  T4 布局动画（每帧改 width/height）卡 → 正常（布局动画本来重，生产插件就是这类）
+  冻结按钮：点一下注入 400ms 主线程冻结——T1 的色块若在冻结瞬间明显顿挫 → 连合成器都被主线程拖累（异常）
+-->
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font: 14px/1.6 system-ui, "Segoe UI", sans-serif; background: #14161a; color: #e4e6ea; padding: 18px; }
+  h1 { font-size: 16px; margin-bottom: 2px; }
+  .sub { color: #9aa0aa; font-size: 12px; margin-bottom: 12px; }
+  #hud { position: sticky; top: 0; z-index: 9; background: #14161a; padding: 10px 12px; border: 1px solid #343945; border-radius: 10px; margin-bottom: 12px; display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  #hud .big { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 110px; }
+  #hud .big.good { color: #4caf50; } #hud .big.mid { color: #ffb74d; } #hud .big.bad { color: #ef5350; }
+  #hud .stat { font-size: 12px; color: #9aa0aa; font-variant-numeric: tabular-nums; }
+  #graph { width: 220px; height: 40px; }
+  .tier { border: 1px solid #2a2e38; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+  .tier h2 { font-size: 13px; display: flex; align-items: center; gap: 10px; }
+  .tier h2 .tag { font-size: 11px; padding: 1px 8px; border-radius: 4px; background: #262b34; color: #9aa0aa; font-weight: 400; }
+  .tier .desc { font-size: 12px; color: #9aa0aa; margin: 4px 0 10px; }
+  .tier button { padding: 5px 14px; border-radius: 6px; border: 1px solid #3a3f48; background: #1d2027; color: #e4e6ea; cursor: pointer; font: inherit; }
+  .tier button.on { background: #2d5bd7; border-color: transparent; }
+  .boxrow { height: 90px; margin-top: 8px; position: relative; overflow: hidden; border-radius: 8px; background: #101216; }
+  .mover { position: absolute; width: 46px; height: 46px; border-radius: 8px; top: 22px; }
+  .grower { position: absolute; top: 10px; background: #2d5bd7; border-radius: 6px; }
+  #freezeBtn { background: #4a2b2b; border-color: #6a3a3a; }
+</style>
+</head>
+<body>
+  <h1>动画压力分档测试</h1>
+  <div class="sub">从 T1 逐档开启。眼睛盯色块是否丝滑，仪表盯 FPS。<b>如果仪表数字冻结但色块还在动</b> → 本页被判定为后台页（遮挡误判），直接告诉我这个现象。</div>
+  <div id="hud">
+    <div class="big" id="fps">— FPS</div>
+    <div class="stat">平均 <span id="avg">—</span><br>长帧(&gt;32ms) <span id="longs">0</span><br>最长 <span id="worst">—</span></div>
+    <canvas id="graph" width="440" height="80"></canvas>
+    <button id="freezeBtn">⚡ 注入 400ms 主线程冻结</button>
+  </div>
+
+  <div class="tier">
+    <h2>T1 · 合成器动画 <span class="tag">transform · GPU 合成线程</span>
+      <button id="t1">开启</button></h2>
+    <div class="desc">12 个色块纯 transform 位移——走 GPU 合成，主线程再忙也不影响。<b>这档卡 = 浏览器/GPU 环境问题（与任何代码无关）。</b></div>
+    <div class="boxrow" id="row1"></div>
+  </div>
+
+  <div class="tier">
+    <h2>T2 · 大量合成层 <span class="tag">64 个元素同时动</span>
+      <button id="t2">开启</button></h2>
+    <div class="desc">64 个元素并行 transform 动画——合成层爆炸压力。正常独显/核显机器应能扛住。</div>
+    <div class="boxrow" id="row2"></div>
+  </div>
+
+  <div class="tier">
+    <h2>T3 · 重绘负载 <span class="tag">大模糊 + 阴影动画</span>
+      <button id="t3">开启</button></h2>
+    <div class="desc">大范围 filter: blur / box-shadow 动画——paint 压力测试（这类属性本来就贵）。</div>
+    <div class="boxrow" id="row3"></div>
+  </div>
+
+  <div class="tier">
+    <h2>T4 · 布局动画 <span class="tag">每帧改 width/height ← 生产插件同款</span>
+      <button id="t4">开启</button></h2>
+    <div class="desc">JS 每帧改宽度（布局抖动反模式，生产插件的 flex-grow 过渡属于这一类）。这档卡是<b>正常</b>的——它是验证基线，不是 bug。</div>
+    <div class="boxrow" id="row4"></div>
+  </div>
+
+<script>
+(() => {
+  const rows = { t1: document.getElementById("row1"), t2: document.getElementById("row2"), t3: document.getElementById("row3"), t4: document.getElementById("row4") };
+  const movers = { t1: [], t2: [], t3: [], t4: [] };
+  const state = { t1: false, t2: false, t3: false, t4: false };
+  const mk = (row, color, i, n) => {
+    const d = document.createElement("div");
+    d.className = "mover"; d.style.background = color;
+    d.style.left = (i / n * 92 + 2) + "%";
+    row.appendChild(d); return d;
+  };
+  const colors = ["#4caf50", "#ffb74d", "#ef5350", "#4f8cff", "#ab47bc", "#26a69a"];
+  const toggle = (t) => {
+    state[t] = !state[t];
+    document.getElementById(t).textContent = state[t] ? "关闭" : "开启";
+    document.getElementById(t).classList.toggle("on", state[t]);
+    const row = rows[t];
+    if (state[t] && !movers[t].length) {
+      if (t === "t1") for (let i = 0; i < 12; i++) movers.t1.push(mk(row, colors[i % 6], i, 12));
+      if (t === "t2") for (let i = 0; i < 64; i++) movers.t2.push(mk(row, colors[i % 6], i, 64));
+      if (t === "t3") for (let i = 0; i < 4; i++) {
+        const d = mk(row, "#556", i, 4); d.style.width = "22%"; d.style.height = "70px"; d.style.top = "10px";
+        d.style.filter = "blur(6px)"; d.style.boxShadow = "0 0 30px 10px #4f8cff88"; movers.t3.push(d);
+      }
+      if (t === "t4") for (let i = 0; i < 12; i++) {
+        const d = document.createElement("div"); d.className = "grower";
+        d.style.left = (i / 12 * 92 + 2) + "%"; d.style.height = "70px"; d.style.width = "60px";
+        row.appendChild(d); movers.t4.push(d);
+      }
+    }
+  };
+  ["t1", "t2", "t3", "t4"].forEach(t => document.getElementById(t).onclick = () => toggle(t));
+
+  document.getElementById("freezeBtn").onclick = () => { const t0 = performance.now(); while (performance.now() - t0 < 400) {} };
+
+  // ===== FPS 仪表 =====
+  const fpsEl = document.getElementById("fps"), avgEl = document.getElementById("avg"),
+        longsEl = document.getElementById("longs"), worstEl = document.getElementById("worst"),
+        graph = document.getElementById("graph").getContext("2d");
+  let last = performance.now(), worst = 0, frameHist = [], graphData = new Array(110).fill(60);
+  let accFrames = 0, accTime = 0, lastAvgPush = performance.now();
+  function drawGraph() {
+    graph.clearRect(0, 0, 440, 80);
+    graph.fillStyle = "#262b34"; graph.fillRect(0, 60, 440, 2);
+    graphData.forEach((v, i) => {
+      const h = Math.max(2, Math.min(60, v / 60 * 60));
+      graph.fillStyle = v >= 55 ? "#4caf50" : v >= 40 ? "#ffb74d" : "#ef5350";
+      graph.fillRect(i * 4, 62 - h, 3, h);
+    });
+  }
+  (function loop(now) {
+    const dt = now - last; last = now;
+    accFrames++; accTime += dt;
+    if (dt > 32) { worst = Math.max(worst, Math.round(dt)); longsEl.textContent = +longsEl.textContent + 1; }
+    if (now - lastAvgPush > 100) {
+      const fps = accFrames / (accTime / 1000);
+      fpsEl.textContent = Math.round(fps) + " FPS";
+      fpsEl.className = "big " + (fps >= 55 ? "good" : fps >= 40 ? "mid" : "bad");
+      avgEl.textContent = Math.round(fps) + " FPS";
+      worstEl.textContent = worst + "ms";
+      graphData.push(fps); graphData.shift(); drawGraph();
+      accFrames = 0; accTime = 0; lastAvgPush = now;
+    }
+    requestAnimationFrame(loop);
+  })(performance.now());
+
+  // ===== 各档驱动 =====
+  let t = 0;
+  (function tick() {
+    t += 0.016;
+    if (state.t1) movers.t1.forEach((d, i) => { d.style.transform = "translateX(" + Math.sin(t * 1.4 + i) * 160 + "px)"; });
+    if (state.t2) movers.t2.forEach((d, i) => { d.style.transform = "translateY(" + Math.sin(t * 2 + i * 0.4) * 20 + "px) scale(" + (1 + Math.sin(t * 3 + i) * 0.3) + ")"; });
+    if (state.t3) movers.t3.forEach((d, i) => { d.style.opacity = 0.5 + Math.sin(t * 2 + i) * 0.4; });
+    if (state.t4) movers.t4.forEach((d, i) => { d.style.width = 40 + Math.abs(Math.sin(t * 1.5 + i)) * 120 + "px"; });
+    requestAnimationFrame(tick);
+  })(performance.now());
+})();
+</script>
+</body>
+</html>

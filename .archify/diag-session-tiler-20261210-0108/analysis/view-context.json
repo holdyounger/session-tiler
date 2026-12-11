@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "mode": "standalone",
+  "ir": null,
+  "map": null,
+  "inputs": {
+    "graphSha256": "4e2fe6444639ad43684899200c1edc0d1c1b10ee4fda606602432750b17c6527",
+    "findingsSha256": "7877f40b8fa5896d2d8a95b315c5dbaaa68a272fd417d06ba8cb8ec9a233f89b"
+  },
+  "run": {
+    "locale": "zh-CN",
+    "openAnalysis": true,
+    "resume": {
+      "command": "node /home/montarius/.openclaw/skills/archify/bin/archify.mjs start /mnt/d/Montarius/source/session-tiler --out /mnt/d/Montarius/source/session-tiler/.archify/diag-session-tiler-20261210-0108 --locale zh-CN --language ts --baseline /mnt/d/Montarius/source/session-tiler/.archify/diag-session-tiler-20261210-0108/baseline.json --quality standard",
+      "shell": "POSIX sh"
+    },
+    "suppressed": [],
+    "exclude": [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/build/**",
+      "**/target/**/*.java",
+      "**/coverage/**",
+      "**/*.d.ts",
+      "**/venv/**",
+      "**/venv-*/**",
+      "**/.venv/**",
+      "**/site-packages/**",
+      "**/__pycache__/**",
+      "**/.pytest_cache/**",
+      "**/.git/**",
+      "**/_archive/**"
+    ],
+    "otherLanguages": [
+      {
+        "adapter": "py",
+        "files": 3
+      }
+    ],
+    "boundaries": null
+  }
+}

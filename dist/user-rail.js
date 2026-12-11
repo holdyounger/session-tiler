@@ -25,6 +25,7 @@ export const EXCERPT_LEN = 120;
  * @param raw 元素原始文本
  * @returns 预览摘要（≤120 字）
  */
+import { profSpan } from "./prof.js";
 export function excerptOf(raw) {
     const flat = raw.replace(/\s+/g, " ").trim();
     return flat.length > EXCERPT_LEN ? flat.slice(0, EXCERPT_LEN) + "…" : flat;
@@ -197,7 +198,7 @@ function enhanceRail(rail) {
         disposed: false,
         recalcScheduled: false,
     };
-    const recalc = () => {
+    const recalcInner = () => {
         if (state.disposed)
             return;
         const vs = rail.querySelector(".chat-position-rail__virtual-space");
@@ -265,6 +266,7 @@ function enhanceRail(rail) {
             }
         });
     };
+    const recalc = () => profSpan("userRail", recalcInner);
     const schedule = () => {
         if (state.recalcScheduled)
             return;

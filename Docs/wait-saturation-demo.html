@@ -1,0 +1,1289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>session-tiler · 等待主题色饱和度衰减 demo（V1/V2/V3 对比）</title>
+<style>
+  /* ===== 页面骨架（深色，克制风：与仿真机蒙版同基调） ===== */
+  :root{
+    --page-bg:#121419;
+    --panel-bg:#191d24;
+    --text:#e4e6ea;
+    --text-dim:rgba(228,230,234,.55);
+    --text-faint:rgba(228,230,234,.42);
+    --border:rgba(255,255,255,.08);
+    --accent:#4f8cff;
+    --mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0 auto;padding:20px 24px 36px;max-width:1060px;
+    background:var(--page-bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:14px;
+  }
+  h1{font-size:17px;margin:0 0 4px;font-weight:650}
+  .sub{color:var(--text-dim);font-size:12px;line-height:1.6}
+  .panel{background:var(--panel-bg);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-top:14px}
+  .row{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center}
+  .clock{font-family:var(--mono);font-size:12px;color:var(--text-dim);font-variant-numeric:tabular-nums}
+  button{background:rgba(228,230,234,.08);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 12px;font-size:12px;cursor:pointer}
+  button:hover{background:rgba(228,230,234,.14)}
+  .radio-group{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .radio-group label{display:flex;align-items:center;gap:5px;font-size:12.5px;cursor:pointer}
+  input[type="radio"],input[type="range"]{accent-color:var(--accent)}
+  .hint{font-size:11px;color:var(--text-faint)}
+  .sliders{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:10px}
+  .slider-row{display:flex;align-items:center;gap:8px;font-size:12.5px}
+  .slider-row input[type="range"]{width:140px}
+  .slider-row output{font-family:var(--mono);font-size:11.5px;color:var(--text-dim);min-width:64px;font-variant-numeric:tabular-nums}
+  .scrub-row{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+  .scrub-row input[type="range"]{width:240px}
+  .presets{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .presets button{font-size:12px}
+  .axis-note{margin-top:10px;font-size:11px;color:var(--text-faint);line-height:1.6}
+  .panel-title{font-size:11px;color:var(--text-dim);margin-bottom:4px}
+
+  /* ===== V1/V2 大区块容器：边框 + 留白明显区分，区块头横幅 ===== */
+  .demo{position:relative;border:1px solid rgba(255,255,255,.10);border-radius:14px;margin-top:32px;padding:0 18px 18px;background:rgba(255,255,255,.012)}
+  .demo-v2{border-color:rgba(79,140,255,.45);box-shadow:0 0 24px rgba(79,140,255,.07)}
+  /* ===== V3 中性档位（C3）区块：三色角标第三色（绿） ===== */
+  .demo-v3{border-color:rgba(76,175,80,.45);box-shadow:0 0 24px rgba(76,175,80,.07)}
+  .banner-v3{background:rgba(76,175,80,.08)}
+  .banner-v3 .ver{color:#4caf50;background:rgba(76,175,80,.12);border:1px solid rgba(76,175,80,.4)}
+  .demo-v3 .corner-ver{color:#4caf50;background:rgba(76,175,80,.12);border:1px solid rgba(76,175,80,.4)}
+  .toggles-row{margin-top:10px}
+  /* 密集墙：真实使用密度的小号窗格卡 */
+  .grid.wall-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-top:14px}
+  .card.wall{min-height:118px;padding:9px 10px 8px}
+  .card.wall .ntitle{font-size:12px}
+  .card.wall .nbody{font-size:10.5px}
+  /* 头行 quiet mono 档位标（非 pill：无底/无边框/无发光） */
+  .tier-mark{flex:none;font-family:var(--mono);font-size:10px;color:rgba(228,230,234,.48);font-variant-numeric:tabular-nums}
+  /* 档位图例行：每档明度色板 + 边界标注（quiet hairline 边框） */
+  .tier-legend{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  .tier-swatch{flex:1 1 96px;min-width:96px}
+  .tier-swatch-color{height:20px;border-radius:4px;box-shadow:inset 0 0 0 1px var(--border)}
+  .tier-swatch-label{margin-top:4px;font-family:var(--mono);font-size:10px;color:var(--text-faint);white-space:nowrap}
+  .banner{margin:0 -18px 16px;padding:14px 18px;border-bottom:1px solid var(--border)}
+  .banner-v1{background:rgba(154,163,173,.06)}
+  .banner-v2{background:rgba(79,140,255,.08)}
+  .banner h2{margin:0;font-size:19px;font-weight:700}
+  .banner .desc{margin:6px 0 0;font-size:12px;color:var(--text-dim);line-height:1.6}
+  .ver{font-family:var(--mono);font-size:11px;padding:2px 9px;border-radius:10px;white-space:nowrap}
+  .banner-v1 .ver{color:#9aa3ad;background:rgba(154,163,173,.12);border:1px solid rgba(154,163,173,.4)}
+  .banner-v2 .ver{color:#4f8cff;background:rgba(79,140,255,.12);border:1px solid rgba(79,140,255,.4)}
+  .banner-head{display:flex;align-items:center;gap:10px}
+  /* 区块右上角版本角标 */
+  .corner-ver{position:absolute;top:14px;right:16px;font-family:var(--mono);font-size:11px;padding:2px 10px;border-radius:10px}
+  .demo-v1 .corner-ver{color:#9aa3ad;background:rgba(154,163,173,.12);border:1px solid rgba(154,163,173,.4)}
+  .demo-v2 .corner-ver{color:#4f8cff;background:rgba(79,140,255,.12);border:1px solid rgba(79,140,255,.4)}
+
+  /* ===== 色板条：时间→颜色映射（T0 / Tfull 游标悬于条上） ===== */
+  .ramp-area{padding-top:22px}
+  .ramp-overlay{position:relative}
+  .ramp-wrap{display:flex;height:26px;border-radius:6px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--border)}
+  .ramp-cell{flex:1 1 0}
+  .marker{position:absolute;top:0;bottom:0;width:2px;background:rgba(228,230,234,.9);pointer-events:none}
+  .marker-label{position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);font-family:var(--mono);font-size:10px;color:var(--text-dim);white-space:nowrap}
+  .ramp-axis{position:relative;height:16px;margin-top:4px;font-family:var(--mono);font-size:10px;color:var(--text-faint)}
+  .ramp-axis .tick{position:absolute;top:0;transform:translateX(-50%)}
+  .ramp-axis .tick.edge-l{left:0 !important;transform:none}
+  .ramp-axis .tick.edge-r{left:auto !important;right:0;transform:none}
+
+  /* ===== 会话窗格卡：仿真机「状态热力板」蒙版同构 =====
+     底色 = 真机各态 --st-mask-bg/-bg2 渐变；左侧状态条 + 状态点 = --st-fade（衰减目标色）
+     衰减面尺寸分区块：V1 忠实原版（条 5px / 点 8px），V2 增强（条 8px / 点 9px） */
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:14px}
+  .card{
+    position:relative;overflow:hidden;border-radius:10px;
+    padding:10px 12px 9px;display:flex;flex-direction:column;gap:6px;min-height:148px;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.05);
+  }
+  .card::before{content:"";position:absolute;left:0;top:0;bottom:0;background:var(--st-fade,#5c636e)}
+  .demo-v1 .card::before{width:5px}
+  .demo-v2 .card::before{width:8px}
+  .head{display:flex;align-items:center;gap:6px;min-height:22px}
+  .dot{flex:none;border-radius:50%;background:var(--st-fade,#5c636e)}
+  .demo-v1 .dot{width:8px;height:8px}
+  .demo-v2 .dot{width:9px;height:9px}
+  .name{flex:1;min-width:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .badge{flex:none;font-size:10px;padding:2px 6px;border-radius:4px;background:rgba(228,230,234,.08);color:rgba(228,230,234,.72);white-space:nowrap}
+  .ntitle{font-size:13px;font-weight:650;line-height:1.3}
+  .card.st-err .ntitle{color:#ef9a9a}
+  .nbody{flex:1;font-size:11px;line-height:1.55;color:rgba(228,230,234,.72);word-break:break-word}
+  .nmeta{font-family:var(--mono);font-size:10px;color:rgba(228,230,234,.48);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar{height:4px;width:100%;border-radius:2px;background:rgba(228,230,234,.1);overflow:hidden}
+  .bar-fill{height:100%;width:0%;border-radius:2px;background:#566070}
+  .bar-fill[data-level="low"]{background:#4caf50}
+  .bar-fill[data-level="mid"]{background:#ffb74d}
+  .bar-fill[data-level="high"]{background:#ef5350}
+  .bar-fill[data-level="neutral"]{background:#566070}
+  /* ===== V2 年龄载体（正交于曲线）：六段、色恒定状态 hue；段间 hairline 缺口非发光 ===== */
+  .bar{position:relative}
+  /* 档位刻度覆盖层：每 16.667%（=5min/30min 窗口）一条 hairline，全程可见不受填充宽度影响（小M 12-08：保留档位方便观察进度） */
+  .bar-ticks{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0,transparent calc(16.6667% - 1px),rgba(0,0,0,.38) calc(16.6667% - 1px),rgba(0,0,0,.38) 16.6667%)}
+  .carrier-edge,.carrier-right,.carrier-bottom{display:none}
+  .carrier-edge{position:absolute;top:0;bottom:0;left:0;width:8px;flex-direction:column;gap:1px;z-index:1}
+  .carrier-right{position:absolute;top:0;bottom:0;right:0;width:4px;flex-direction:column;gap:1px;z-index:1}
+  .carrier-bottom{position:absolute;inset:0;flex-direction:row;gap:2px}
+  .carrier-edge .cseg,.carrier-right .cseg,.carrier-bottom .cseg{flex:1;background:rgba(228,230,234,.10)}
+  .card.v2-edge::before{display:none}
+  /* ===== 跨页双链 ===== */
+  .crosslink{margin-top:10px;font-size:12px}
+  .crosslink a{color:var(--accent)}
+
+  footer{margin-top:24px;font-size:11px;color:var(--text-faint);line-height:1.7}
+  footer b{color:var(--text-dim);font-weight:600}
+</style>
+</head>
+<body>
+  <h1>等待主题色饱和度衰减 · V1 / V2 双方案对比 demo</h1>
+  <div class="sub">
+    深色仿真机基准：六态色值与热力板底色取自 <code>src/control-ui.ts</code> MASK_CSS（work / waitsub / reply / err / waityou / idle，三区共用）。
+    上下三区块为<b>独立实例</b>：各自时钟、参数、控件互不影响；加速时钟均为 <b>1 秒 = 1 分钟</b>。
+    V1 初版口径 · V2 全态衰减口径 · V3 中性档位（C3）口径（依据小M 18:49 反馈：密集墙饱和度差不可见 → 语义色恒定 + 中性底 5 分钟一档）。
+  </div>
+  <div class="crosslink">相关存档：<a href="wait-fade-progress-options.html">wait-fade · 年龄进度条方案对比</a>（进度条方案对比存档；方案已并入本页 V2 曲线 D + 年龄载体）</div>
+
+  <!-- ==================== V1 区块：初版口径 ==================== -->
+  <section class="demo demo-v1">
+    <span class="corner-ver">V1</span>
+    <div class="banner banner-v1">
+      <div class="banner-head"><span class="ver">V1</span><h2>初版方案 · 等待族衰减口径</h2></div>
+      <p class="desc">仅等待族四态衰减（waityou / waitsub / reply / idle），work / err 恒全饱和作对照组；统一 T0 / Tfull 时长轴；Smin 默认 35%（滑块不低于 35）；衰减面忠实原版尺寸（边条 5px / 点 8px）。</p>
+    </div>
+
+    <section class="panel">
+      <div class="row">
+        <span id="v1-clock" class="clock">模拟时钟 +0 分钟（1 秒 = 1 分钟）</span>
+        <button id="v1-pauseBtn" type="button">⏸ 暂停</button>
+        <button id="v1-resetBtn" type="button">↺ 重置</button>
+        <div class="radio-group" role="radiogroup" aria-label="V1 衰减曲线">
+          <label><input type="radio" name="v1-curve" value="A" id="v1-curveA"> A 两档阈值</label>
+          <label><input type="radio" name="v1-curve" value="B" id="v1-curveB" checked> B 连续线性</label>
+          <label><input type="radio" name="v1-curve" value="C" id="v1-curveC"> C 时间阶梯</label>
+          <span id="v1-curveHint" class="hint"></span>
+        </div>
+      </div>
+      <div class="sliders">
+        <label class="slider-row">T0 刚活跃阈值
+          <input id="v1-t0Slider" type="range" min="1" max="20" step="1" value="5">
+          <output id="v1-t0Val">5 分钟</output>
+        </label>
+        <label class="slider-row">Tfull 完全褪色
+          <input id="v1-tfullSlider" type="range" min="10" max="240" step="5" value="60">
+          <output id="v1-tfullVal">60 分钟</output>
+        </label>
+        <label class="slider-row">Smin 饱和度地板
+          <input id="v1-sminSlider" type="range" min="35" max="80" step="5" value="35">
+          <output id="v1-sminVal">35%</output>
+        </label>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-title">时间 → 颜色映射色板条（waitsub 青 #26a69a · V1 统一 Tfull 轴）</div>
+      <div class="ramp-area">
+        <div class="ramp-overlay" id="v1-rampOverlay">
+          <div class="ramp-wrap" id="v1-rampWrap"></div>
+        </div>
+        <div class="ramp-axis" id="v1-rampAxis"></div>
+      </div>
+    </section>
+
+    <div class="grid" id="v1-cardGrid"></div>
+  </section>
+
+  <!-- ==================== V2 区块：当前迭代 ==================== -->
+  <section class="demo demo-v2">
+    <span class="corner-ver">V2</span>
+    <div class="banner banner-v2">
+      <div class="banner-head"><span class="ver">V2</span><h2>当前迭代 · 全态衰减口径</h2></div>
+      <p class="desc">六态全部参与衰减，各态沿真机 DUR_CAPS 时长轴独立满褪；曲线 D·六档渐进为默认（锚点 5min 步进，选 D 置灰 T0/Tfull，A/B/C 保留对比）；年龄载体可选（无 / 边条进度 / 右缘条 / 底部条 / 档位标，正交于曲线）；底部条统一 30min 年龄窗口，后段行为两态可切（连贯填充 / 耗尽式，不分段）；条色规则三选一对四种载体统一生效（紧急度三色 / 状态 hue / 中性）；全局时间 scrubber + 五档饱和度快捷按钮；Smin 默认 12%（可下探 5%）；衰减主面为左侧状态条 + 状态点（边条 8px / 点 9px），卡底亮度微升补偿。</p>
+    </div>
+
+    <section class="panel">
+      <div class="row">
+        <span id="v2-clock" class="clock">模拟时钟 +0 分钟（1 秒 = 1 分钟）</span>
+        <button id="v2-pauseBtn" type="button">⏸ 暂停</button>
+        <button id="v2-resetBtn" type="button">↺ 重置</button>
+        <div class="radio-group" role="radiogroup" aria-label="V2 衰减曲线">
+          <label><input type="radio" name="v2-curve" value="A" id="v2-curveA"> A 两档阈值</label>
+          <label><input type="radio" name="v2-curve" value="B" id="v2-curveB"> B 连续线性</label>
+          <label><input type="radio" name="v2-curve" value="C" id="v2-curveC"> C 时间阶梯</label>
+          <label><input type="radio" name="v2-curve" value="D" id="v2-curveD" checked> D·六档渐进</label>
+          <span id="v2-dNote" class="hint">D 档固定 5min 步进（T0/Tfull 不参与）</span>
+          <span id="v2-curveHint" class="hint"></span>
+        </div>
+      </div>
+      <div class="sliders">
+        <label class="slider-row">T0 刚活跃阈值
+          <input id="v2-t0Slider" type="range" min="1" max="20" step="1" value="5">
+          <output id="v2-t0Val">5 分钟</output>
+        </label>
+        <label class="slider-row">Tfull · WAIT 系满褪
+          <input id="v2-tfullSlider" type="range" min="10" max="240" step="5" value="30">
+          <output id="v2-tfullVal">30 分钟</output>
+        </label>
+        <label class="slider-row">Smin 饱和度地板
+          <input id="v2-sminSlider" type="range" min="5" max="80" step="1" value="12">
+          <output id="v2-sminVal">12%</output>
+        </label>
+      </div>
+      <div class="row toggles-row">
+        <div class="radio-group" role="radiogroup" aria-label="V2 年龄载体">
+          <span class="hint">年龄载体</span>
+          <label><input type="radio" name="v2-carrier" value="none" id="v2-carrierNone" checked> 无（纯衰减）</label>
+          <label><input type="radio" name="v2-carrier" value="edge" id="v2-carrierEdge"> 边条进度</label>
+          <label><input type="radio" name="v2-carrier" value="right" id="v2-carrierRight"> 右缘条</label>
+          <label><input type="radio" name="v2-carrier" value="bottom" id="v2-carrierBottom"> 底部条</label>
+          <label><input type="radio" name="v2-carrier" value="mark" id="v2-carrierMark"> 档位标</label>
+        </div>
+        <div class="radio-group" role="radiogroup" aria-label="V2 条后段行为">
+          <span class="hint">条后段行为</span>
+          <label><input type="radio" name="v2-barmode" value="segment" id="v2-barmodeSegment"> 连贯填充</label>
+          <label><input type="radio" name="v2-barmode" value="deplete" id="v2-barmodeDeplete" checked> 耗尽式</label>
+        </div>
+        <div class="radio-group" role="radiogroup" aria-label="V2 条色规则">
+          <span class="hint">条色规则</span>
+          <label><input type="radio" name="v2-barrule" value="urgency" id="v2-barruleUrgency" checked> 紧急度三色</label>
+          <label><input type="radio" name="v2-barrule" value="hue" id="v2-barruleHue"> 状态 hue</label>
+          <label><input type="radio" name="v2-barrule" value="neutral" id="v2-barruleNeutral"> 中性</label>
+        </div>
+      </div>
+      <div class="row scrub-row">
+        <span class="hint">全局时钟拨动（0–180 分钟）</span>
+        <input id="v2-scrubSlider" type="range" min="0" max="180" step="1" value="0">
+        <output id="v2-scrubVal" class="clock">+0 分钟</output>
+        <button id="v2-liveBtn" type="button">▶ 回到实时</button>
+      </div>
+      <div class="presets" id="v2-presetRow">
+        <button type="button" data-preset="fresh">刚活跃 100%</button>
+        <button type="button" data-preset="light">轻褪 70%</button>
+        <button type="button" data-preset="mid">中褪 40%</button>
+        <button type="button" data-preset="near">近地板</button>
+        <button type="button" data-preset="full">全褪</button>
+        <span class="hint" id="v2-presetHint">以 waityou（S 起点 100%）为锚按当前曲线换算时刻；点击即拨时钟并暂停加速</span>
+      </div>
+      <div class="axis-note" id="v2-axisNote">
+        各态满褪基准（真机 DUR_CAPS）：work 已运行 <b>10 min</b>(RUN) · waitsub / reply / waityou 等待 <b>30 min</b>(WAIT，Tfull 滑块可调) · err 出错距今 <b>60 min</b>(ERR) · idle 闲置 <b>480 min</b>(IDLE，本底饱和度≈9% 实测，恒定/极缓)
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-title">时间 → 颜色映射色板条（waitsub 青 #26a69a · WAIT 系轴：满褪基准默认 30 min = DUR_CAPS.WAIT，Tfull 滑块可调）</div>
+      <div class="ramp-area">
+        <div class="ramp-overlay" id="v2-rampOverlay">
+          <div class="ramp-wrap" id="v2-rampWrap"></div>
+        </div>
+        <div class="ramp-axis" id="v2-rampAxis"></div>
+      </div>
+    </section>
+
+    <div class="grid" id="v2-cardGrid"></div>
+  </section>
+
+  <!-- ==================== V3 区块：中性档位（C3） ==================== -->
+  <section class="demo demo-v3">
+    <span class="corner-ver">V3</span>
+    <div class="banner banner-v3">
+      <div class="banner-head"><span class="ver">V3</span><h2>中性档位（C3）· 密集墙口径</h2></div>
+      <p class="desc">依据：小M 2026-12-07 18:49 实机验收反馈——密集墙「什么色彩都有」饱和度差不可见、时间梯度改 5 分钟一档。底色统一中性 graphite ramp（真机 idle 底 #232830/#1e232b 家族派生 5 档明度；浅色主题从 #e9ebef 家族派生，口径备查），5 分钟一档跳变；语义色收缩到状态点+边条且恒定不衰减，fresh 光晕仅 T0；头行 quiet mono 档位标（非 pill）。</p>
+    </div>
+
+    <section class="panel">
+      <div class="row">
+        <span id="v3-clock" class="clock">模拟时钟 +0 分钟（1 秒 = 1 分钟 · 5 分钟一档）</span>
+        <button id="v3-pauseBtn" type="button">⏸ 暂停</button>
+        <button id="v3-resetBtn" type="button">↺ 重置</button>
+      </div>
+      <div class="row scrub-row">
+        <span class="hint">全局时钟拨动（0–180 分钟，档位随之跳档）</span>
+        <input id="v3-scrubSlider" type="range" min="0" max="180" step="1" value="0">
+        <output id="v3-scrubVal" class="clock">+0 分钟</output>
+        <button id="v3-liveBtn" type="button">▶ 回到实时</button>
+      </div>
+      <div class="row toggles-row">
+        <div class="radio-group" role="radiogroup" aria-label="V3 底色范围">
+          <span class="hint">底色范围</span>
+          <label><input type="radio" name="v3-range" value="C3a" id="v3-rangeC3a" checked> C3a 全态中性</label>
+          <label><input type="radio" name="v3-range" value="C3b" id="v3-rangeC3b"> C3b 仅等待族中性</label>
+        </div>
+        <div class="radio-group" role="radiogroup" aria-label="V3 同屏对照">
+          <span class="hint">同屏对照</span>
+          <label><input type="radio" name="v3-view" value="v3" id="v3-viewV3" checked> V3 档位口径</label>
+          <label><input type="radio" name="v3-view" value="v2" id="v3-viewV2"> V2 饱和度口径</label>
+        </div>
+      </div>
+      <div class="tier-legend" id="v3-tierLegend"></div>
+      <div class="axis-note" id="v3-axisNote">
+        档位边界：T0 0-5' · T1 5-10' · T2 10-15' · T3 15-30' · T4 30'+（5 分钟一档跳变，非渐变；档间明度差 ≥6 L；底色从真机 idle 底 #232830/#1e232b 家族派生 h217 s15%）
+      </div>
+    </section>
+
+    <div class="grid wall-grid" id="v3-wallGrid"></div>
+  </section>
+
+  <footer>
+    <b>共用基准</b>：状态色点/左侧条 = 真机 <code>--st-side</code>（work #4caf50 · waitsub #26a69a · reply #4f8cff · err #ef5350 · waityou #ffb74d · idle #5c636e）；卡底渐变 = 真机各态 <code>--st-mask-bg/-bg2</code> 热力板底色；进度条热度档位沿用真机 DUR_CAPS 与 low/mid/high/neutral 色。<br>
+    <b>口径差异</b>：V1 = 等待族四态衰减、统一 Tfull 轴、Smin≥35%（对照组恒定标注）；V2 = 六态全衰减、各态 DUR_CAPS 独立轴、Smin 默认 12% 可探 5%、scrubber + 档位按钮、边条/点增强尺寸。<br>
+    <b>V3 口径</b>：中性 graphite ramp = 真机 idle 底 #232830/#1e232b 家族（h217 s15%）派生 5 档明度 L27/21/15/9/3（浅色 #e9ebef 家族口径备查）；语义点/边条恒定不衰减，fresh 光晕仅 T0；5 分钟一档跳变；C3a/C3b 底色范围 + V2↔V3 同屏对照。<br>
+    <b>衰减模型</b>：HSL 只改 S（hue 保留，禁止灰度化）；L 随衰减微升补偿（≤ +8pp）；V2 卡底亮度微升补偿（≤ +4pp）；低于地板的色保持恒定不抬高。
+  </footer>
+
+<script>
+'use strict';
+/* =====================================================================
+ * session-tiler「等待主题色饱和度衰减」双方案对比 demo（V1 / V2）
+ * V1 初版口径：仅等待族四态衰减（waityou/waitsub/reply/idle），work/err 恒全饱和
+ *              对照组；统一 T0/Tfull 时长轴；Smin 默认 35%（滑块下限 35）。
+ * V2 当前口径：六态全部衰减，各态按真机 DUR_CAPS 时长轴独立满褪；scrubber +
+ *              五档饱和度按钮；Smin 默认 12%（可探 5%）；衰减主面 = 状态条 + 状态点。
+ * 架构：createDemo 双实例工厂（id 前缀 v1-/v2-，时钟/参数/控件完全隔离）；
+ *       纯模型函数以 p.mode 参数化口径；真机六态色值两区共用。
+ * 真机基准：src/control-ui.ts MASK_CSS（深色主题，2026-12-07 基线）
+ * ===================================================================== */
+
+/** 六态配置：色值取自真机 MASK_CSS（深色）；wait 标注等待族（V1 口径仅此四态衰减） */
+const STATES = {
+  work:    { label: '工作中',     dot: '#4caf50', glow: true,  wait: false,
+             bg: ['#1e3024', '#182a1e'] },
+  waitsub: { label: '子任务执行中', dot: '#26a69a', glow: true,  wait: true,
+             bg: ['#122b2e', '#0e2326'] },
+  reply:   { label: '有新回复',    dot: '#4f8cff', glow: false, wait: true,
+             bg: ['#332a14', '#2c2410'] },
+  err:     { label: '出错',       dot: '#ef5350', glow: false, wait: false,
+             bg: ['#361d1d', '#2e1818'] },
+  waityou: { label: '等你输入',    dot: '#ffb74d', glow: false, wait: true,
+             bg: ['#2f2713', '#292210'] },
+  idle:    { label: '空闲',       dot: '#5c636e', glow: false, wait: true,
+             bg: ['#232830', '#1e232b'] },
+};
+
+/** 真机 DUR_CAPS：V2 各态满褪基准（分钟），亦为进度条热度比例封顶 */
+const DUR_CAPS = { work: 10, waitsub: 30, reply: 30, err: 60, waityou: 30, idle: 480 };
+
+/** 曲线 C 时间阶梯的阶数 */
+const STAIR_STEPS = 4;
+/** L 补偿上限（百分点）：饱和度降得越多，亮度微升越多，避免暗底上发闷 */
+const LIFT_MAX = 8;
+/** 卡底亮度补偿上限（百分点，仅 V2） */
+const BG_LIFT = 4;
+/** V2 档位按钮的目标饱和度锚点（%）：以 waityou（S 起点 100%）为锚换算时刻 */
+const PRESET_TARGETS = { fresh: 100, light: 70, mid: 40 };
+/** 时钟节拍：1 真实秒 = 1 模拟分钟 */
+const TICK_MS = 1000;
+/** 色板条格数 */
+const RAMP_CELLS = 48;
+
+/** 三条曲线的说明文案（随单选即时切换，两区共用） */
+const CURVE_HINTS = {
+  A: '两档阈值：≤ T0 全饱和，超过立即落到地板（Tfull 不参与）',
+  B: '连续线性：T0 → Tfull 之间线性降到地板',
+  C: '时间阶梯：T0 → Tfull 之间分 ' + STAIR_STEPS + ' 阶跳变（每阶 −' + Math.round(100 / STAIR_STEPS) + '%）',
+  D: '六档渐进（已锁拍板）：锚点 5/10/15/20/25/30min，七级因子 1→.12（地板沿用 Smin）',
+};
+
+/** 两区默认参数（互不影响）：V1 忠实原版（Tfull 60 / Smin 35），V2 现行（Tfull 30 / Smin 12） */
+const DEFAULTS = {
+  v1: { curve: 'B', t0: 5, tfull: 60, smin: 35 },
+  v2: { curve: 'D', t0: 5, tfull: 30, smin: 12 },
+};
+
+/** 仿真会话基准数据（两区共用；err 初龄按区覆盖：V1=80min 原版语义 / V2=20min） */
+const SESSIONS_BASE = [
+  { name: '主会话',   state: 'work',    startWait: 0.5,  durLabel: '已跑',
+    ntitle: '正在执行任务',       body: 'npm run build · 第 3/5 步' },
+  { name: '调研子树', state: 'waitsub', startWait: 3,    durLabel: '等了',
+    ntitle: '子任务执行中',       body: '2 个子任务执行中 · 抓取竞品定价页' },
+  { name: '合并确认', state: 'waityou', startWait: 15,   durLabel: '等了',
+    ntitle: '等你发话',           body: '等你确认 feat/saturation-fade 是否合并' },
+  { name: '评审反馈', state: 'reply',   startWait: 40,   durLabel: '等了',
+    ntitle: '有新回复等你查看',   body: '已推送 demo 初稿，等 reviewer 意见' },
+  { name: '测试红灯', state: 'err',     startWait: 20,   durLabel: '已失败',
+    ntitle: '任务执行失败',       body: 'vitest 3 failed · 断言 waitMenu 不出屏' },
+  { name: '备用窗格', state: 'idle',    startWait: 120,  durLabel: '闲置',
+    ntitle: '空闲会话',           body: '（无输出 · 上一条已归档）' },
+];
+
+/* ===================== 色彩工具 ===================== */
+
+/**
+ * 数值夹取
+ * @param {number} v 输入值
+ * @param {number} lo 下界
+ * @param {number} hi 上界
+ * @return {number} 夹取后的值
+ */
+function clamp(v, lo, hi) {
+  return Math.min(Math.max(v, lo), hi);
+}
+
+/**
+ * HEX 颜色 → HSL（hue 保留的关键：衰减只动 s / l）
+ * @param {string} hex 6 位十六进制颜色（可带 #）
+ * @return {{h:number, s:number, l:number}} h 为色相角度，s/l 为百分比 0–100；解析失败返回中性灰
+ */
+function hexToHsl(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim());
+  if (!m) return { h: 0, s: 0, l: 50 };
+  const n = parseInt(m[1], 16);
+  const r = ((n >> 16) & 255) / 255;
+  const g = ((n >> 8) & 255) / 255;
+  const b = (n & 255) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+  }
+  return { h: Math.round(h), s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+
+/**
+ * HSL → CSS 颜色串（逗号语法，兼容性最稳）
+ * @param {number} h 色相角度
+ * @param {number} s 饱和度百分比
+ * @param {number} l 亮度百分比
+ * @return {string} CSS hsl() 颜色
+ */
+function hslCss(h, s, l) {
+  return 'hsl(' + Math.round(h) + ', ' + clamp(Math.round(s), 0, 100) + '%, ' + clamp(Math.round(l), 0, 100) + '%)';
+}
+
+/* ===================== 档位基础设施（V3 中性档位与 V2 年龄载体共用） ===================== */
+
+/** 中性 graphite 家族：真机 idle 底 #232830/#1e232b 派生（方案 v2 权威口径 H=217° S=15% 恒定） */
+const GRAPHITE = { h: 217, s: 15 };
+/** 深色主题 5 档明度（方案 v2 权威值）：档位越高越沉，档间差 6 L points；T0=27% 略高于现 idle 底呈「抬起」感 */
+const TIER_L = [27, 21, 15, 9, 3];
+/** 浅色主题 #e9ebef 家族派生明度（方案 v2 权威值：升向页底方向 +3pp/档；本 demo 仅渲染深色口径，浅色备查） */
+const LIGHT_TIER_L = [83, 86, 89, 92, 95];
+/** 档位边界（分钟）：5 分钟一档跳变 */
+const TIER_BOUNDS = [0, 5, 10, 15, 30];
+/** 档位名 */
+const TIER_NAMES = ['T0', 'T1', 'T2', 'T3', 'T4'];
+/** 头行 quiet mono 档位标（如 15'+，非 pill）；V2 年龄载体「档位标」复用 */
+const TIER_LABELS = ["0'", "5'+", "10'+", "15'+", "30'+"];
+/** 图例用档位范围文本 */
+const TIER_RANGE_TEXT = ["0-5'", "5-10'", "10-15'", "15-30'", "30'+"];
+
+/**
+ * 年龄 → 档位（5 分钟一档跳变，非渐变）
+ * @param {number} ageMin 时长轴年龄（分钟）
+ * @return {number} 0-4 档位
+ */
+function tierOf(ageMin) {
+  if (ageMin < TIER_BOUNDS[1]) return 0;
+  if (ageMin < TIER_BOUNDS[2]) return 1;
+  if (ageMin < TIER_BOUNDS[3]) return 2;
+  if (ageMin < TIER_BOUNDS[4]) return 3;
+  return 4;
+}
+
+/**
+ * 档位 → 中性 graphite 卡底（同色相内明度微渐变，档间差 ≥6 L）
+ * @param {number} tier 0-4 档位
+ * @return {string} CSS linear-gradient
+ */
+function tierBgCss(tier) {
+  const l = TIER_L[tier];
+  return 'linear-gradient(180deg, ' + hslCss(GRAPHITE.h, GRAPHITE.s, l + 1.5) + ', ' + hslCss(GRAPHITE.h, GRAPHITE.s, Math.max(l - 1.5, 0)) + ')';
+}
+
+/* ===================== 衰减模型（口径以 p.mode 参数化） ===================== */
+
+/* 曲线 D 六档渐进（已锁拍板）：锚点 [5,10,15,20,25,30]min、七级因子 1→.12，地板沿用 Smin 滑块 */
+const D_ANCHORS = [5, 10, 15, 20, 25, 30];
+const D_FACTORS = [1, .82, .66, .52, .38, .24, .12];
+/* V2 底部条统一年龄窗口（与曲线 D 锚点同源：30min 封顶、5min 一段）；后段行为三态段色映射 */
+const BAR_WINDOW = 30;
+const LEVEL_COLORS = { low: '#4caf50', mid: '#ffb74d', high: '#ef5350', neutral: '#566070' };
+
+/**
+ * 条色规则 → 颜色（V2 底部条/右缘条段统一取色口，对四种载体一致生效）
+ * @param {string} rule 'urgency' 紧急度三色（<40% 绿/40-75% 琥珀/>75% 红，阈值基于统一 30min 窗口） | 'hue' 状态 hue 恒定 | 'neutral' 单色 #566070
+ * @param {string} stateKey 状态键（hue 规则取状态点色）
+ * @param {number} ratio 统一 30min 窗口内的比例（urgency 阈值换算用；段取色传段末比例）
+ * @return {string} CSS 颜色
+ */
+function barRuleColor(rule, stateKey, ratio) {
+  if (rule === 'hue') return STATES[stateKey].dot;
+  if (rule === 'neutral') return LEVEL_COLORS.neutral;
+  return LEVEL_COLORS[barLevel(stateKey, ratio)];
+}
+
+/**
+ * 曲线 D 专用衰减系数（忽略 t0/cap：固定 5min 步进锚点跳档）
+ * @param {number} t 时长轴上的已流逝分钟数
+ * @return {number} 七级因子之一
+ */
+function decayK_D(t) {
+  if (t >= D_ANCHORS[5]) return D_FACTORS[6];
+  for (let i = 0; i < D_ANCHORS.length; i++) {
+    if (t < D_ANCHORS[i]) return D_FACTORS[i];
+  }
+  return D_FACTORS[6];
+}
+
+/**
+ * 衰减系数 k(t) ∈ [0,1]：1=刚活跃全饱和，0=完全褪到地板
+ * @param {number} t 时长轴上的已流逝分钟数
+ * @param {string} curve 曲线 'A' 两档阈值 | 'B' 连续线性 | 'C' 时间阶梯 | 'D' 六档渐进（固定锚点）
+ * @param {number} t0 刚活跃阈值（分钟，D 忽略）
+ * @param {number} cap 满褪基准时刻（分钟，各态取 capEff，D 忽略）
+ * @return {number} 衰减系数
+ */
+function decayK(t, curve, t0, cap) {
+  if (curve === 'D') return decayK_D(t);
+  if (t <= t0) return 1;
+  if (curve === 'A') return 0;
+  const span = Math.max(cap - t0, 1);
+  const x = clamp((t - t0) / span, 0, 1);
+  if (curve === 'C') return 1 - Math.ceil(x * STAIR_STEPS) / STAIR_STEPS;
+  return 1 - x; /* B 连续线性（亦为默认兜底） */
+}
+
+/**
+ * 各态满褪基准时长：V1 统一 Tfull 轴（原版口径）；V2 WAIT 系随 Tfull 滑块
+ * （默认 30 = 真机 DUR_CAPS.WAIT），work/err/idle 固定真机 DUR_CAPS
+ * @param {string} stateKey 状态键
+ * @param {number} tfull Tfull 滑块值（分钟）
+ * @param {string} mode 口径 'v1' | 'v2'
+ * @return {number} 满褪基准分钟数
+ */
+function capEff(stateKey, tfull, mode) {
+  if (mode === 'v1') return tfull;
+  return (stateKey === 'waitsub' || stateKey === 'reply' || stateKey === 'waityou') ? tfull : DUR_CAPS[stateKey];
+}
+
+/**
+ * 计算某状态在给定时长轴位置下的显示色与饱和度
+ * V1：仅等待族衰减，work/err 恒全饱和（held=true，对照组）；V2：六态全衰减。
+ * 共同规则：hue 保留只改 S；S 低于地板的色（如 idle 灰实测 S≈9%）不抬高、保持恒定；
+ *           L 随衰减幅度微升补偿（≤ +8pp）；k 为视觉有效衰减（belowFloor/held 时归 1）。
+ * @param {string} stateKey STATES 的状态键
+ * @param {number} waitMin 时长轴上的已流逝分钟数
+ * @param {{mode:string, curve:string, t0:number, tfull:number, smin:number}} p 当前实例参数
+ * @return {{css:string, sat:number, belowFloor:boolean, held:boolean, k:number}} css 显示色、sat 饱和度百分比、belowFloor 是否低于地板、held 是否对照组恒定、k 视觉有效衰减系数
+ */
+function fadeStateColor(stateKey, waitMin, p) {
+  const base = hexToHsl(STATES[stateKey].dot);
+  if (p.mode === 'v1' && !STATES[stateKey].wait) {
+    return { css: hslCss(base.h, base.s, base.l), sat: Math.round(base.s), belowFloor: false, held: true, k: 1 };
+  }
+  const k = decayK(waitMin, p.curve, p.t0, capEff(stateKey, p.tfull, p.mode));
+  const belowFloor = base.s <= p.smin;
+  const effK = belowFloor ? 1 : k;
+  const sat = belowFloor ? base.s : p.smin + (base.s - p.smin) * k;
+  const lit = base.l + (1 - effK) * LIFT_MAX;
+  return { css: hslCss(base.h, sat, lit), sat: Math.round(sat), belowFloor, held: false, k: effK };
+}
+
+/**
+ * 卡底渐变随衰减微亮补偿（仅 V2 调用；主衰减面为状态条+状态点，bg 只做轻提示）
+ * @param {string} stateKey 状态键
+ * @param {number} k 视觉有效衰减系数（fadeStateColor 返回）
+ * @return {string} CSS linear-gradient
+ */
+function bgGradient(stateKey, k) {
+  const c0 = hexToHsl(STATES[stateKey].bg[0]);
+  const c1 = hexToHsl(STATES[stateKey].bg[1]);
+  const lift = (1 - k) * BG_LIFT;
+  return 'linear-gradient(180deg, ' + hslCss(c0.h, c0.s, c0.l + lift) + ', ' + hslCss(c1.h, c1.s, c1.l + lift) + ')';
+}
+
+/**
+ * V2 档位按钮 → 目标时刻：以 waityou（S 起点 100%）为锚，按当前曲线扫描首个达标时刻
+ * @param {string} key 档位键 fresh|light|mid|near|full
+ * @param {{mode:string, curve:string, t0:number, tfull:number, smin:number}} p V2 实例参数
+ * @return {number} 目标模拟时刻（分钟，取整）
+ */
+function presetMinutes(key, p) {
+  if (key === 'fresh') return 0;
+  if (key === 'full') return Math.max(p.tfull, DUR_CAPS.err);
+  const target = key === 'near' ? p.smin + 6 : PRESET_TARGETS[key];
+  if (!Number.isFinite(target)) return 0;
+  for (let t = 0; t <= DUR_CAPS.idle; t += 0.5) {
+    if (fadeStateColor('waityou', t, p).sat <= target) return Math.round(t);
+  }
+  return DUR_CAPS.idle;
+}
+
+/**
+ * 时长文案：< 60 分钟显示「X 分钟」，否则「X.X 小时」
+ * @param {number} min 分钟数
+ * @return {string} 人类可读时长
+ */
+function formatWait(min) {
+  if (min < 60) {
+    const v = Math.round(min * 10) / 10;
+    return (Number.isInteger(v) ? String(v) : v.toFixed(1)) + ' 分钟';
+  }
+  const h = Math.round((min / 60) * 10) / 10;
+  return (Number.isInteger(h) ? String(h) : h.toFixed(1)) + ' 小时';
+}
+
+/**
+ * 进度条热度档位（真机语义：idle 恒 neutral，其余按比例 low/mid/high）
+ * @param {string} stateKey 状态键
+ * @param {number} ratio durMin/DUR_CAPS 夹取后的比例
+ * @return {string} 'low' | 'mid' | 'high' | 'neutral'
+ */
+function barLevel(stateKey, ratio) {
+  if (stateKey === 'idle') return 'neutral';
+  return ratio < 0.4 ? 'low' : ratio < 0.75 ? 'mid' : 'high';
+}
+
+/* ===================== 双实例工厂 ===================== */
+
+/**
+ * 创建一个独立 demo 实例（V1/V2 各一）：闭包持有各自时钟/参数/卡片引用，
+ * 控件 id 一律加 scope 前缀（v1-/v2-），互不影响
+ * @param {{scope:string, mode:string, defaults:{curve:string,t0:number,tfull:number,smin:number}}} cfg 实例配置
+ * @return {{scope:string, mode:string, readParams:Function, tick:Function, renderAll:Function, setPaused:Function, preset:Function, state:Object}} 实例句柄
+ */
+function createDemo(cfg) {
+  const scope = cfg.scope;
+  const mode = cfg.mode;
+  /** 带前缀取元素 */
+  const byId = (id) => document.getElementById(scope + '-' + id);
+
+  let simMinutes = 0;
+  let paused = false;
+  let timer = null;
+  /* 曲线/年龄载体/条后段行为编程式覆盖（radio change 时清除回扫描；自检脚本用） */
+  let curveOverride = null;
+  let carrierOverride = null;
+  let barModeOverride = null;
+  let barRuleOverride = null;
+  /** 卡片 DOM 引用：{ data, card, dot, waitEl, satEl, barFill } */
+  const cardRefs = [];
+  let rampCells = [];
+  let markerT0 = null;
+  let markerTfull = null;
+  /** 本区会话数据（深拷贝；V1 口径 err 初龄回 80min 原版语义） */
+  const sessions = SESSIONS_BASE.map((s) => Object.assign({}, s));
+  if (mode === 'v1') sessions[4].startWait = 80;
+
+  /**
+   * 扫描本区条后段行为 radio（缺省 'segment'）
+   * @return {string} 'segment' | 'deplete'
+   */
+  function scanBarMode() {
+    let barMode = 'segment';
+    for (const r of document.querySelectorAll('input[name="' + scope + '-barmode"]')) if (r.checked) barMode = r.value;
+    return barMode;
+  }
+
+  /**
+   * 扫描本区条色规则 radio（缺省 'urgency'）
+   * @return {string} 'urgency' | 'hue' | 'neutral'
+   */
+  function scanBarRule() {
+    let barRule = 'urgency';
+    for (const r of document.querySelectorAll('input[name="' + scope + '-barrule"]')) if (r.checked) barRule = r.value;
+    return barRule;
+  }
+
+  /**
+   * 扫描本区年龄载体 radio（缺省 'none'）
+   * @return {string} 'none' | 'edge' | 'right' | 'bottom' | 'mark'
+   */
+  function scanCarrier() {
+    let carrier = 'none';
+    for (const r of document.querySelectorAll('input[name="' + scope + '-carrier"]')) if (r.checked) carrier = r.value;
+    return carrier;
+  }
+
+  /**
+   * 读取本区当前参数（滑块 + 曲线/载体 radio，含编程式覆盖），异常时回退本区默认值
+   * @return {{mode:string, curve:string, carrier:string, t0:number, tfull:number, smin:number}} 当前参数
+   */
+  function readParams() {
+    let curve = curveOverride || cfg.defaults.curve;
+    if (!curveOverride) {
+      const radios = document.querySelectorAll('input[name="' + scope + '-curve"]');
+      for (const r of radios) if (r.checked) curve = r.value;
+    }
+    const num = (id, def) => {
+      const v = parseFloat((byId(id) || {}).value);
+      return Number.isFinite(v) ? v : def;
+    };
+    return {
+      mode,
+      curve,
+      carrier: carrierOverride || scanCarrier(),
+      barMode: barModeOverride || scanBarMode(),
+      barRule: barRuleOverride || scanBarRule(),
+      t0: num('t0Slider', cfg.defaults.t0),
+      tfull: num('tfullSlider', cfg.defaults.tfull),
+      smin: num('sminSlider', cfg.defaults.smin),
+    };
+  }
+
+  /**
+   * 曲线 UI 联动（仅 V2 调用）：选 D 时置灰 T0/Tfull 滑块并显示步进标注，选 A/B/C 恢复
+   * @param {{curve:string}} p 当前参数
+   * @return {void}
+   */
+  function syncCurveUI(p) {
+    const dOn = p.curve === 'D';
+    for (const id of ['t0Slider', 'tfullSlider']) {
+      const el = byId(id);
+      if (el) el.disabled = dOn;
+    }
+    const note = byId('dNote');
+    if (note) note.style.display = dOn ? '' : 'none';
+  }
+
+  /**
+   * 构建本区六张会话窗格卡（结构同构真机通知卡）
+   * @return {void}
+   */
+  function buildCards() {
+    const grid = byId('cardGrid');
+    for (const data of sessions) {
+      const st = STATES[data.state];
+      const card = document.createElement('article');
+      card.className = 'card' + (data.state === 'err' ? ' st-err' : '');
+      card.style.background = 'linear-gradient(180deg, ' + st.bg[0] + ', ' + st.bg[1] + ')';
+      /* V2 卡多载体占位：头行 quiet 档位标 + 底部六横段容器；边条/右缘段容器 createElement 后附 */
+      const markTpl = mode === 'v2' ? '<span class="tier-mark"></span>' : '';
+      const barTpl = mode === 'v2'
+        ? '<div class="bar"><div class="bar-fill"></div><div class="bar-ticks"></div><div class="carrier-bottom"></div></div>'
+        : '<div class="bar"><div class="bar-fill"></div></div>';
+      card.innerHTML =
+        '<div class="head">' +
+          '<span class="dot"></span>' +
+          '<span class="name"></span>' +
+          markTpl +
+          '<span class="badge"></span>' +
+        '</div>' +
+        '<div class="ntitle"></div>' +
+        '<div class="nbody"></div>' +
+        '<div class="nmeta"><span class="wait"></span><span class="sat"></span></div>' +
+        barTpl;
+      card.querySelector('.name').textContent = data.name;
+      card.querySelector('.badge').textContent = st.label;
+      card.querySelector('.ntitle').textContent = data.ntitle;
+      card.querySelector('.nbody').textContent = data.body;
+      grid.appendChild(card);
+      const ref = {
+        data,
+        card,
+        dot: card.querySelector('.dot'),
+        waitEl: card.querySelector('.wait'),
+        satEl: card.querySelector('.sat'),
+        barFill: card.querySelector('.bar-fill'),
+      };
+      if (mode === 'v2') {
+        ref.tierMark = card.querySelector('.tier-mark');
+        ref.bottomEl = card.querySelector('.carrier-bottom');
+        ref.bottomSegs = [];
+        ref.edgeEl = document.createElement('div');
+        ref.edgeEl.className = 'carrier-edge';
+        ref.edgeSegs = [];
+        ref.rightEl = document.createElement('div');
+        ref.rightEl.className = 'carrier-right';
+        ref.rightSegs = [];
+        for (let i = 0; i < 6; i++) {
+          const s1 = document.createElement('div'); s1.className = 'cseg'; ref.edgeEl.appendChild(s1); ref.edgeSegs.push(s1);
+          const s2 = document.createElement('div'); s2.className = 'cseg'; ref.rightEl.appendChild(s2); ref.rightSegs.push(s2);
+          const s3 = document.createElement('div'); s3.className = 'cseg'; ref.bottomEl.appendChild(s3); ref.bottomSegs.push(s3);
+        }
+        card.appendChild(ref.edgeEl);
+        card.appendChild(ref.rightEl);
+      }
+      cardRefs.push(ref);
+    }
+  }
+
+  /**
+   * 构建本区色板条骨架（48 格 + T0/Tfull 游标），颜色由 renderRamp 按参数填充
+   * @return {void}
+   */
+  function buildRamp() {
+    const wrap = byId('rampWrap');
+    const overlay = byId('rampOverlay');
+    rampCells = [];
+    for (let i = 0; i < RAMP_CELLS; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'ramp-cell';
+      wrap.appendChild(cell);
+      rampCells.push(cell);
+    }
+    markerT0 = document.createElement('div');
+    markerT0.className = 'marker';
+    markerT0.innerHTML = '<span class="marker-label">T0</span>';
+    markerTfull = document.createElement('div');
+    markerTfull.className = 'marker';
+    markerTfull.innerHTML = '<span class="marker-label">Tfull</span>';
+    overlay.appendChild(markerT0);
+    overlay.appendChild(markerTfull);
+  }
+
+  /**
+   * 渲染本区色板条：按当前参数把 0 → span 分钟映射成颜色，并摆放游标与刻度
+   * @param {{mode:string, curve:string, t0:number, tfull:number, smin:number}} p 本区参数
+   * @return {void}
+   */
+  function renderRamp(p) {
+    const span = clamp(p.tfull * 2, 60, 480);
+    for (let i = 0; i < RAMP_CELLS; i++) {
+      const t = span * i / (RAMP_CELLS - 1);
+      rampCells[i].style.background = fadeStateColor('waitsub', t, p).css;
+    }
+    const pctT0 = clamp(p.t0 / span * 100, 0, 100);
+    const pctTf = clamp(p.tfull / span * 100, 0, 100);
+    markerT0.style.left = pctT0 + '%';
+    markerTfull.style.left = pctTf + '%';
+    const lblT0 = markerT0.querySelector('.marker-label');
+    const lblTf = markerTfull.querySelector('.marker-label');
+    lblT0.textContent = 'T0 ' + p.t0 + 'm';
+    lblTf.textContent = 'Tfull ' + p.tfull + 'm';
+    for (const [lbl, pct] of [[lblT0, pctT0], [lblTf, pctTf]]) {
+      if (pct > 90) { lbl.style.left = 'auto'; lbl.style.right = '0'; lbl.style.transform = 'none'; }
+      else { lbl.style.left = '50%'; lbl.style.right = 'auto'; lbl.style.transform = 'translateX(-50%)'; }
+    }
+    const axis = byId('rampAxis');
+    let ticksHtml = '<span class="tick edge-l">0</span>';
+    for (let m = 30; m < span; m += 30) {
+      ticksHtml += '<span class="tick" style="left:' + (m / span * 100) + '%">' + m + '</span>';
+    }
+    ticksHtml += '<span class="tick edge-r">' + span + ' 分钟</span>';
+    axis.innerHTML = ticksHtml;
+  }
+
+  /**
+   * 本区全量重渲染：时钟、曲线说明、滑块读数、六张卡、色板条（V2 另含 scrubber 回写）
+   * @return {void}
+   */
+  function renderAll() {
+    const p = readParams();
+    const clockEl = byId('clock');
+    if (clockEl) clockEl.textContent = '模拟时钟 +' + simMinutes + ' 分钟（1 秒 = 1 分钟）';
+    const hintEl = byId('curveHint');
+    if (hintEl) hintEl.textContent = CURVE_HINTS[p.curve] || '';
+    const setOut = (id, text) => { const el = byId(id); if (el) el.textContent = text; };
+    setOut('t0Val', p.t0 + ' 分钟');
+    setOut('tfullVal', p.tfull + ' 分钟');
+    setOut('sminVal', p.smin + '%');
+    if (mode === 'v2') syncCurveUI(p);
+    if (mode === 'v2') {
+      const scrub = byId('scrubSlider');
+      if (scrub) scrub.value = String(Math.min(simMinutes, 180));
+      setOut('scrubVal', '+' + simMinutes + ' 分钟');
+    }
+    for (const c of cardRefs) {
+      const dur = c.data.startWait + simMinutes;
+      const res = fadeStateColor(c.data.state, dur, p);
+      c.card.style.setProperty('--st-fade', res.css);
+      if (mode === 'v2') c.card.style.background = bgGradient(c.data.state, res.k); /* V2 专属卡底微亮补偿 */
+      /* 状态点光晕：真机 work/waitsub 带 0 0 6px 光晕，衰减色自然随之变淡 */
+      c.dot.style.boxShadow = STATES[c.data.state].glow ? '0 0 6px ' + res.css : 'none';
+      c.waitEl.textContent = c.data.durLabel + ' ' + formatWait(dur);
+      let suffix = '';
+      if (res.held) suffix = '（对照组·恒定）';
+      else if (res.belowFloor) suffix = '（低于地板·恒定）';
+      c.satEl.textContent = ' · 饱和度 ' + res.sat + '%' + suffix;
+      if (mode === 'v2') {
+        /* V2 底部条：统一年龄窗口 30min（与曲线 D 锚点同源，不再逐态 DUR_CAPS）；后段行为三态可切。
+           条色规则三选一（紧急度三色/状态 hue/中性）对四种载体统一生效，消除各载体就地着色。
+           通道分工：底部条=分钟级精细进度（本条），左条/点=档位级衰减色（fadeStateColor），双通道共存。 */
+        const ratio = Math.min(dur / BAR_WINDOW, 1);
+        const capped = dur >= BAR_WINDOW;
+        const barMode = p.barMode;
+        const barRule = p.barRule;
+        const carrier = p.carrier;
+        const lit = Math.min(Math.floor(dur / 5), 6);
+        const hueCss = STATES[c.data.state].dot;
+        const dimSeg = 'rgba(228,230,234,.10)';
+        const levelCls = barLevel(c.data.state, ratio);
+        const on = (el, flag) => { if (el) el.style.display = flag ? 'flex' : 'none'; };
+        const setSeg = (arr, i, color) => { if (arr && arr[i]) arr[i].style.background = color; };
+        /* 边条进度载体：左条六段=状态 hue 恒定（身份通道，与点同色系），不在条色规则管辖内 */
+        on(c.edgeEl, carrier === 'edge');
+        c.card.classList.toggle('v2-edge', carrier === 'edge');
+        for (let i = 0; i < 6; i++) setSeg(c.edgeSegs, i, i < lit ? hueCss : dimSeg);
+        /* 右缘条/底部条（含 barFill）：段色/填充色统一走条色规则（barRuleColor） */
+        const baseColor = barRuleColor(barRule, c.data.state, ratio);   /* 整条填充基础色 */
+        const grayColor = LEVEL_COLORS.neutral;                          /* 满格转灰端态色（保留转灰逻辑，覆盖规则色） */
+        on(c.rightEl, carrier === 'right');
+        for (let i = 0; i < 6; i++) setSeg(c.rightSegs, i, i < lit ? barRuleColor(barRule, c.data.state, Math.min((i + 1) * 5 / BAR_WINDOW, 1)) : dimSeg);
+        /* 连贯填充（小M 12-08：不分段）：底条不分段，barFill 连续填充 + 紧急度规则色；cap 后整条转中性灰+降透明度端态 */
+        on(c.bottomEl, false);
+        if (c.barFill) c.barFill.style.display = '';
+        if (barMode === 'deplete') {
+          /* 耗尽式：满宽起步随年龄消耗到 0%（@30min），cap 后空条+静默端态（降透明度）；基础色跟条色规则 */
+          if (c.barFill) {
+            c.barFill.style.width = ((1 - ratio) * 100).toFixed(1) + '%';
+            c.barFill.style.background = baseColor;
+            c.barFill.dataset.level = levelCls;
+            c.barFill.style.opacity = capped ? '0.35' : '';
+          }
+        } else {
+          /* 连贯填充：连续填充到 100%（宽=年龄比例），色跟条色规则；cap 后整条转中性灰+降透明度端态（与原满格转灰收敛） */
+          if (c.barFill) {
+            c.barFill.style.width = (ratio * 100).toFixed(1) + '%';
+            c.barFill.style.background = capped ? grayColor : baseColor;
+            c.barFill.dataset.level = levelCls;
+            c.barFill.style.opacity = capped ? '0.5' : '';
+          }
+        }
+        /* 档位标载体（quiet mono 头行文本，非 pill） */
+        if (c.tierMark) c.tierMark.textContent = carrier === 'mark' ? TIER_LABELS[tierOf(dur)] : '';
+      } else {
+        /* V1 留存口径：真机 DUR_CAPS 热度比例（RUN 10/WAIT 30/ERR 60/IDLE 480）不动 */
+        const ratio = Math.min(dur / DUR_CAPS[c.data.state], 1);
+        c.barFill.style.width = (ratio * 100).toFixed(1) + '%';
+        c.barFill.dataset.level = barLevel(c.data.state, ratio);
+      }
+    }
+    renderRamp(p);
+  }
+
+  /**
+   * 本区时钟节拍：+1 模拟分钟并重渲染
+   * @return {void}
+   */
+  function tick() {
+    simMinutes += 1;
+    renderAll();
+  }
+
+  /**
+   * 暂停/继续本区加速时钟
+   * @param {boolean} v true=暂停 false=继续
+   * @return {void}
+   */
+  function setPaused(v) {
+    paused = v;
+    if (timer) { clearInterval(timer); timer = null; }
+    if (!paused) timer = setInterval(tick, TICK_MS);
+    const btn = byId('pauseBtn');
+    if (btn) btn.textContent = paused ? '▶ 继续' : '⏸ 暂停';
+  }
+
+  /**
+   * 本区初始化：建卡、建色板条、绑交互、首帧渲染、启动时钟
+   * @return {void}
+   */
+  function init() {
+    buildCards();
+    buildRamp();
+    for (const r of document.querySelectorAll('input[name="' + scope + '-curve"]')) {
+      r.addEventListener('change', () => { curveOverride = null; renderAll(); });
+    }
+    for (const r of document.querySelectorAll('input[name="' + scope + '-carrier"]')) {
+      r.addEventListener('change', () => { carrierOverride = null; renderAll(); });
+    }
+    for (const r of document.querySelectorAll('input[name="' + scope + '-barmode"]')) {
+      r.addEventListener('change', () => { barModeOverride = null; renderAll(); });
+    }
+    for (const r of document.querySelectorAll('input[name="' + scope + '-barrule"]')) {
+      r.addEventListener('change', () => { barRuleOverride = null; renderAll(); });
+    }
+    for (const id of ['t0Slider', 'tfullSlider', 'sminSlider']) {
+      const el = byId(id);
+      if (el) el.addEventListener('input', renderAll);
+    }
+    const pauseBtn = byId('pauseBtn');
+    if (pauseBtn) pauseBtn.addEventListener('click', () => setPaused(!paused));
+    const resetBtn = byId('resetBtn');
+    if (resetBtn) resetBtn.addEventListener('click', () => { simMinutes = 0; renderAll(); });
+    if (mode === 'v2') {
+      const scrub = byId('scrubSlider');
+      if (scrub) scrub.addEventListener('input', () => {
+        /* 拖动即拨时钟：自动暂停加速 tick（「▶ 回到实时」恢复） */
+        const v = parseFloat(scrub.value);
+        simMinutes = Number.isFinite(v) ? Math.round(v) : simMinutes;
+        setPaused(true);
+        renderAll();
+      });
+      const liveBtn = byId('liveBtn');
+      if (liveBtn) liveBtn.addEventListener('click', () => setPaused(false));
+      for (const b of document.querySelectorAll('.presets button[data-preset]')) {
+        b.addEventListener('click', () => {
+          simMinutes = presetMinutes(b.dataset.preset || 'fresh', readParams());
+          setPaused(true);
+          renderAll();
+        });
+      }
+    }
+    renderAll();
+    setPaused(false);
+  }
+
+  init();
+
+  return {
+    scope,
+    mode,
+    readParams,
+    tick,
+    renderAll,
+    setPaused,
+    /** V2 档位按钮换算（供调试/自检） */
+    preset: (key) => presetMinutes(key, readParams()),
+    /** 编程式曲线切换（radio change 会清除覆盖；自检脚本用） */
+    setCurve: (v) => { curveOverride = v; renderAll(); },
+    /** 编程式年龄载体切换（radio change 会清除覆盖；自检脚本用） */
+    setCarrier: (v) => { carrierOverride = v; renderAll(); },
+    /** 编程式条后段行为切换（radio change 会清除覆盖；自检脚本用） */
+    setBarMode: (v) => { barModeOverride = v; renderAll(); },
+    /** 编程式条色规则切换（radio change 会清除覆盖；自检脚本用） */
+    setBarRule: (v) => { barRuleOverride = v; renderAll(); },
+    /** 读滑块置灰态（自检脚本用：曲线 D 选中时应为 true，仅 V2 联动） */
+    sliderDisabled: (id) => { const el = byId(id); return el ? !!el.disabled : null; },
+    /** 本区卡片引用（自检脚本用：载体渲染断言） */
+    get cards() { return cardRefs; },
+    /** 独立时钟状态读写（供调试/自检） */
+    state: {
+      get sim() { return simMinutes; },
+      set sim(v) { simMinutes = v; },
+      get paused() { return paused; },
+    },
+  };
+}
+
+/* ===================== 双实例装配 ===================== */
+const demoV1 = createDemo({ scope: 'v1', mode: 'v1', defaults: DEFAULTS.v1 });
+const demoV2 = createDemo({ scope: 'v2', mode: 'v2', defaults: DEFAULTS.v2 });
+
+/* 调试/自动化自检钩子（无副作用） */
+window.__stDemoApi = {
+  v1: demoV1,
+  v2: demoV2,
+  decayK, capEff, fadeStateColor, bgGradient, presetMinutes, hexToHsl, formatWait, clamp,
+  STATES, DEFAULTS, DUR_CAPS,
+};
+
+/* ===================== V3 中性档位（C3）模块 =====================
+ * 依据：小M 2026-12-07 18:49 实机验收反馈——
+ * ① 密集多会话时六态彩色底「什么色彩都有」，饱和度差不可见 →
+ *    底色改统一中性 graphite ramp（非语义色），语义色收缩到状态点+边条且恒定不衰减；
+ * ② 时间梯度不要连续渐变 → 5 分钟一档跳变（T0-T4，档间明度差 ≥6 L）。
+ * C3a/C3b：底色范围切换；同屏对照：同一密集墙切 V2 饱和度口径 / V3 档位口径。
+ * 档位基础设施（TIER_* 系列、tierOf、tierBgCss，含方案 v2 权威 graphite 口径）已前移至模型区，与 V2 年龄载体「档位标」共用。 */
+
+/** V3 密集墙会话：六态混合 × 各档年龄（15 格，真实使用密度） */
+const WALL_SESSIONS = [
+  { name: '主会话',   state: 'work',    startWait: 2,  durLabel: '已跑',   ntitle: '正在执行任务',     body: 'npm run build · 第 3/5 步' },
+  { name: '构建 #2',  state: 'work',    startWait: 8,  durLabel: '已跑',   ntitle: '正在执行任务',     body: 'vitest 全量 · 第 1/4 步' },
+  { name: '发布窗口', state: 'work',    startWait: 20, durLabel: '已跑',   ntitle: '正在执行任务',     body: '打包产物上传中' },
+  { name: '调研子树', state: 'waitsub', startWait: 3,  durLabel: '等了',   ntitle: '子任务执行中',     body: '抓取竞品定价页' },
+  { name: '翻译子树', state: 'waitsub', startWait: 12, durLabel: '等了',   ntitle: '子任务执行中',     body: '3 个子任务执行中' },
+  { name: '巡检子树', state: 'waitsub', startWait: 45, durLabel: '等了',   ntitle: '子任务执行中',     body: '全量巡检 · 6 个子任务' },
+  { name: '合并确认', state: 'waityou', startWait: 7,  durLabel: '等了',   ntitle: '等你发话',         body: '确认 feat/c3-tier 合并' },
+  { name: '文案确认', state: 'waityou', startWait: 18, durLabel: '等了',   ntitle: '等你发话',         body: '等你确认发布文案终稿' },
+  { name: '回滚确认', state: 'waityou', startWait: 60, durLabel: '等了',   ntitle: '等你发话',         body: '等你决定是否回滚 v2.3' },
+  { name: '评审反馈', state: 'reply',   startWait: 1,  durLabel: '等了',   ntitle: '有新回复等你查看', body: 'reviewer 已批注 2 条' },
+  { name: '测试反馈', state: 'reply',   startWait: 11, durLabel: '等了',   ntitle: '有新回复等你查看', body: 'QA 回归结果已出' },
+  { name: '测试红灯', state: 'err',     startWait: 9,  durLabel: '已失败', ntitle: '任务执行失败',     body: 'vitest 3 failed' },
+  { name: '部署红灯', state: 'err',     startWait: 35, durLabel: '已失败', ntitle: '任务执行失败',     body: 'deploy 超时 · 断连' },
+  { name: '备用窗格', state: 'idle',    startWait: 25, durLabel: '闲置',   ntitle: '空闲会话',         body: '（无输出）' },
+  { name: '归档窗格', state: 'idle',    startWait: 90, durLabel: '闲置',   ntitle: '空闲会话',         body: '（无输出）' },
+];
+
+/** V3 模块状态（与 V1/V2 实例完全隔离） */
+const v3State = { simMinutes: 0, paused: false, timer: null, wallRefs: [], range: 'C3a', view: 'v3' };
+/** V3 带前缀取元素 */
+const v3ById = (id) => document.getElementById('v3-' + id);
+
+/**
+ * 读取 V3 双 toggle 当前值（radio 扫描，缺省回 V3 档位口径 / C3a）
+ * @return {{range:string, view:string}} range C3a|C3b，view v3|v2
+ */
+function readV3Toggles() {
+  let range = 'C3a';
+  for (const r of document.querySelectorAll('input[name="v3-range"]')) if (r.checked) range = r.value;
+  let view = 'v3';
+  for (const r of document.querySelectorAll('input[name="v3-view"]')) if (r.checked) view = r.value;
+  return { range, view };
+}
+
+/**
+ * 编程切换底色范围（radio change 与自检共用入口）
+ * @param {string} v 'C3a' | 'C3b'
+ * @return {void}
+ */
+function v3SetRange(v) { v3State.range = v === 'C3b' ? 'C3b' : 'C3a'; renderV3(); }
+
+/**
+ * 编程切换同屏对照口径
+ * @param {string} v 'v3' | 'v2'
+ * @return {void}
+ */
+function v3SetView(v) { v3State.view = v === 'v2' ? 'v2' : 'v3'; renderV3(); }
+
+/**
+ * 构建密集墙 15 张小号窗格卡（含头行 quiet 档位标占位）
+ * @return {void}
+ */
+function buildWallCards() {
+  const grid = v3ById('wallGrid');
+  v3State.wallRefs = [];
+  for (const data of WALL_SESSIONS) {
+    const st = STATES[data.state];
+    const card = document.createElement('article');
+    card.className = 'card wall' + (data.state === 'err' ? ' st-err' : '');
+    card.style.background = tierBgCss(0);
+    card.innerHTML =
+      '<div class="head">' +
+        '<span class="dot"></span>' +
+        '<span class="name"></span>' +
+        '<span class="tier-mark"></span>' +
+        '<span class="badge"></span>' +
+      '</div>' +
+      '<div class="ntitle"></div>' +
+      '<div class="nbody"></div>' +
+      '<div class="nmeta"><span class="wait"></span><span class="sat"></span></div>' +
+      '<div class="bar"><div class="bar-fill"></div></div>';
+    card.querySelector('.name').textContent = data.name;
+    card.querySelector('.badge').textContent = st.label;
+    card.querySelector('.ntitle').textContent = data.ntitle;
+    card.querySelector('.nbody').textContent = data.body;
+    grid.appendChild(card);
+    v3State.wallRefs.push({
+      data, card,
+      dot: card.querySelector('.dot'),
+      tierMark: card.querySelector('.tier-mark'),
+      waitEl: card.querySelector('.wait'),
+      satEl: card.querySelector('.sat'),
+      barFill: card.querySelector('.bar-fill'),
+    });
+  }
+}
+
+/**
+ * 构建档位图例行：T0-T4 每档明度色板 + 边界标注
+ * @return {void}
+ */
+function buildTierLegend() {
+  const el = v3ById('tierLegend');
+  let h = '';
+  for (let t = 0; t < 5; t++) {
+    h += '<div class="tier-swatch"><div class="tier-swatch-color" style="background:' + tierBgCss(t) + '"></div>' +
+      '<div class="tier-swatch-label">' + TIER_NAMES[t] + ' ' + TIER_RANGE_TEXT[t] + ' · L' + TIER_L[t] + '</div></div>';
+  }
+  el.innerHTML = h;
+}
+
+/**
+ * V3 全量重渲染：按当前口径（v2 饱和度 / v3 档位）与底色范围（C3a/C3b）渲染密集墙
+ * @return {void}
+ */
+function renderV3() {
+  const clockEl = v3ById('clock');
+  if (clockEl) clockEl.textContent = '模拟时钟 +' + v3State.simMinutes + ' 分钟（1 秒 = 1 分钟 · 5 分钟一档）';
+  const scrub = v3ById('scrubSlider');
+  if (scrub) scrub.value = String(Math.min(v3State.simMinutes, 180));
+  const scrubVal = v3ById('scrubVal');
+  if (scrubVal) scrubVal.textContent = '+' + v3State.simMinutes + ' 分钟';
+  const p2 = { mode: 'v2', curve: DEFAULTS.v2.curve, t0: DEFAULTS.v2.t0, tfull: DEFAULTS.v2.tfull, smin: DEFAULTS.v2.smin };
+  for (const c of v3State.wallRefs) {
+    const dur = c.data.startWait + v3State.simMinutes;
+    const tier = tierOf(dur);
+    c.waitEl.textContent = c.data.durLabel + ' ' + formatWait(dur);
+    const ratio = Math.min(dur / DUR_CAPS[c.data.state], 1);
+    c.barFill.style.width = (ratio * 100).toFixed(1) + '%';
+    c.barFill.dataset.level = barLevel(c.data.state, ratio);
+    if (v3State.view === 'v2') {
+      /* 同屏对照：V2 饱和度口径（语义底 + 衰减点色 + 卡底微亮补偿） */
+      const res = fadeStateColor(c.data.state, dur, p2);
+      c.card.style.setProperty('--st-fade', res.css);
+      c.card.style.background = bgGradient(c.data.state, res.k);
+      c.dot.style.boxShadow = STATES[c.data.state].glow ? '0 0 6px ' + res.css : 'none';
+      c.tierMark.textContent = '';
+      c.satEl.textContent = ' · 饱和度 ' + res.sat + '%';
+    } else {
+      /* V3 档位口径：语义点/边条恒定，中性 graphite 档位底，fresh 光晕仅 T0 */
+      const dotCss = STATES[c.data.state].dot;
+      c.card.style.setProperty('--st-fade', dotCss);
+      const neutral = v3State.range === 'C3a' || STATES[c.data.state].wait;
+      c.card.style.background = neutral ? tierBgCss(tier) : 'linear-gradient(180deg, ' + STATES[c.data.state].bg[0] + ', ' + STATES[c.data.state].bg[1] + ')';
+      c.dot.style.boxShadow = tier === 0 ? '0 0 6px ' + dotCss : 'none';
+      c.tierMark.textContent = TIER_LABELS[tier];
+      c.satEl.textContent = '';
+    }
+  }
+}
+
+/**
+ * V3 时钟节拍：+1 模拟分钟并重渲染（档位随跳档）
+ * @return {void}
+ */
+function tickV3() { v3State.simMinutes += 1; renderV3(); }
+
+/**
+ * 暂停/继续 V3 加速时钟
+ * @param {boolean} v true=暂停 false=继续
+ * @return {void}
+ */
+function v3SetPaused(v) {
+  v3State.paused = v;
+  if (v3State.timer) { clearInterval(v3State.timer); v3State.timer = null; }
+  if (!v3State.paused) v3State.timer = setInterval(tickV3, TICK_MS);
+  const btn = v3ById('pauseBtn');
+  if (btn) btn.textContent = v3State.paused ? '▶ 继续' : '⏸ 暂停';
+}
+
+/**
+ * V3 初始化：建密集墙、建档位图例、绑交互、首帧渲染、启动时钟
+ * @return {void}
+ */
+function initV3() {
+  buildWallCards();
+  buildTierLegend();
+  for (const r of document.querySelectorAll('input[name="v3-range"]')) {
+    r.addEventListener('change', () => { const t = readV3Toggles(); v3State.range = t.range; renderV3(); });
+  }
+  for (const r of document.querySelectorAll('input[name="v3-view"]')) {
+    r.addEventListener('change', () => { const t = readV3Toggles(); v3State.view = t.view; renderV3(); });
+  }
+  const scrub = v3ById('scrubSlider');
+  if (scrub) scrub.addEventListener('input', () => {
+    /* 拖动即拨时钟：档位随之跳档；自动暂停加速 tick（「▶ 回到实时」恢复） */
+    const v = parseFloat(scrub.value);
+    v3State.simMinutes = Number.isFinite(v) ? Math.round(v) : v3State.simMinutes;
+    v3SetPaused(true);
+    renderV3();
+  });
+  const liveBtn = v3ById('liveBtn');
+  if (liveBtn) liveBtn.addEventListener('click', () => v3SetPaused(false));
+  const pauseBtn = v3ById('pauseBtn');
+  if (pauseBtn) pauseBtn.addEventListener('click', () => v3SetPaused(!v3State.paused));
+  const resetBtn = v3ById('resetBtn');
+  if (resetBtn) resetBtn.addEventListener('click', () => { v3State.simMinutes = 0; renderV3(); });
+  renderV3();
+  v3SetPaused(false);
+}
+
+initV3();
+
+/* V3 调试/自检钩子 */
+window.__stDemoApi.v3 = {
+  tick: tickV3, render: renderV3, tierOf, tierBgCss,
+  setRange: v3SetRange, setView: v3SetView, readToggles: readV3Toggles,
+  state: {
+    get sim() { return v3State.simMinutes; },
+    set sim(v) { v3State.simMinutes = v; },
+    get paused() { return v3State.paused; },
+    get wallRefs() { return v3State.wallRefs; },
+  },
+  WALL: WALL_SESSIONS, TIER_L, TIER_BOUNDS, TIER_LABELS,
+};
+</script>
+</body>
+</html>

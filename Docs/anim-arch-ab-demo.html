@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>动画架构 A/B 对比：布局过渡 vs View Transitions（同一主线程冻结负载）</title>
+<!--
+  anim-arch-ab-demo（2026-12-07 切换不流畅专项 · sess:9443）
+  A = 生产现状：flex-grow 布局过渡 320ms（主线程驱动）+ 切换时模拟宿主重挂载冻结 400ms
+  B = View Transitions API：状态瞬切 + 形变走合成器线程（主线程冻结不影响视觉动画）
+  看点：冻结窗口期内，A 的动画会卡死在半途（瞬跳感），B 的位移/缩放照常平滑。
+-->
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font: 14px/1.6 system-ui, "Segoe UI", sans-serif; background: #14161a; color: #e4e6ea; padding: 20px; }
+  h1 { font-size: 17px; margin-bottom: 4px; }
+  .sub { color: #9aa0aa; font-size: 12px; margin-bottom: 14px; }
+  .ctrl { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+  button { padding: 7px 16px; border-radius: 8px; border: 1px solid #3a3f48; background: #1d2027; color: #e4e6ea; cursor: pointer; font: inherit; }
+  button.on { background: #2d5bd7; border-color: transparent; }
+  button:disabled { opacity: .45; cursor: default; }
+  .note { font-size: 12px; color: #9aa0aa; }
+  .meter { font-variant-numeric: tabular-nums; font-size: 12px; color: #9aa0aa; }
+  .meter b { color: #ffb74d; font-weight: 600; }
+  .stage { display: flex; gap: 12px; height: 62vh; min-height: 380px; margin-bottom: 12px; }
+  .pane { flex: var(--grow, 1); min-width: 120px; background: #1d2027; border: 1px solid #343945; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .pane.focused { border-color: #2d5bd7; box-shadow: 0 0 0 1px #2d5bd766 inset; }
+  .pane h3 { font-size: 12px; padding: 8px 12px; border-bottom: 1px solid #2a2e38; color: #b8c0cc; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pane .body { flex: 1; overflow: hidden; padding: 10px 12px; font-size: 12px; color: #9aa0aa; }
+  .pane .body p { margin-bottom: 8px; }
+  /* A 模式：布局过渡（生产同款曲线） */
+  .modeA .pane { transition: flex-grow 320ms cubic-bezier(.22,.8,.3,1); }
+  /* B 模式：过渡全关，形变交给 View Transitions（合成器） */
+  .modeB .pane { transition: none; }
+  ::view-transition-group(*) { animation-duration: 320ms; animation-timing-function: cubic-bezier(.22,.8,.3,1); }
+  ::view-transition-old(*), ::view-transition-new(*) { animation: none; mix-blend-mode: normal; height: 100%; object-fit: cover; }
+  .log { font-size: 11px; color: #6c7480; font-variant-numeric: tabular-nums; min-height: 18px; }
+  .support { color: #ef5350; font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <h1>动画架构 A/B：布局过渡 vs View Transitions</h1>
+  <div class="sub">两种模式用完全相同的尺寸变化和曲线；每次切换都注入一次 <b>400ms 主线程冻结</b>（模拟宿主重挂载长任务）。看点：冻结窗口期内 pane 的位移/缩放是否平滑。</div>
+  <div class="ctrl">
+    <button id="btnA" class="on">A · 布局过渡（生产现状）</button>
+    <button id="btnB">B · View Transitions（合成器）</button>
+    <button id="btnSwitch">切换聚焦 →</button>
+    <button id="btnAuto">自动轮播</button>
+    <span class="meter">主线程负荷：<b id="meter">—</b></span>
+    <span class="note">（切换时注入 400ms 冻结，meter 实时显示掉帧）</span>
+  </div>
+  <div class="stage modeA" id="stage">
+    <div class="pane focused" style="view-transition-name: p0;"><h3>会话 A（聚焦）</h3><div class="body"><p>prompt engineering 是一种软件工程范式，通过设计和优化输入提示来引导大语言模型生成目标输出。</p><p>核心要素包括角色设定、上下文管理、输出格式约束与迭代反馈循环。</p><p>在现代智能体架构中，提示词往往与工具调用编排结合，形成感知-规划-执行的闭环。</p></div></div>
+    <div class="pane" style="view-transition-name: p1;"><h3>会话 B</h3><div class="body"><p>mermaid 是一种基于文本的图表描述语言，可用代码方式生成流程图、时序图与甘特图。</p><p>它与 Markdown 深度集成，让文档与图表同源维护，适合架构评审与复盘场景。</p></div></div>
+    <div class="pane" style="view-transition-name: p2;"><h3>会话 C</h3><div class="body"><p>桌面自动化讲究窗口层级、输入穿透与坐标系统的三者协调。</p><p>CDP（Chrome DevTools Protocol）则提供了页面级合成事件与运行时检查的标准通道。</p></div></div>
+  </div>
+  <div class="log" id="log">模式 A 就绪。点「切换聚焦」感受冻结期动画表现；或开「自动轮播」连续观察。</div>
+  <div class="support" id="support" hidden>⚠️ 本浏览器不支持 View Transitions API（需要 Chromium 111+），B 模式将退化为瞬切。</div>
+
+<script>
+(() => {
+  const stage = document.getElementById("stage");
+  const log = document.getElementById("log");
+  const meter = document.getElementById("meter");
+  const btnA = document.getElementById("btnA"), btnB = document.getElementById("btnB");
+  const btnSwitch = document.getElementById("btnSwitch"), btnAuto = document.getElementById("btnAuto");
+  const panes = [...stage.querySelectorAll(".pane")];
+  let mode = "A", focus = 0, autoTimer = null, switching = false;
+  const grows = [2.2, 1, 1];
+
+  if (!document.startViewTransition) document.getElementById("support").hidden = false;
+
+  // 主线程冻结（模拟宿主重挂载长任务）：busy loop
+  const freeze = (ms) => { const t0 = performance.now(); while (performance.now() - t0 < ms) {} };
+
+  // 帧间隙 meter（rAF 主线程呼吸计）
+  let last = performance.now(), gaps = 0, windowStart = last;
+  (function raf(now) {
+    const g = now - last; last = now;
+    if (g > 32) gaps++;
+    if (now - windowStart > 1000) { meter.textContent = gaps + " 次掉帧/秒"; gaps = 0; windowStart = now; }
+    requestAnimationFrame(raf);
+  })(performance.now());
+
+  function applyLayout() {
+    panes.forEach((p, i) => {
+      p.style.setProperty("--grow", grows[i]);
+      p.classList.toggle("focused", i === focus);
+    });
+  }
+
+  function doSwitch() {
+    if (switching) return;
+    switching = true;
+    focus = (focus + 1) % panes.length;
+    grows.length = panes.length; grows.fill(1); grows[focus] = 2.2;
+    const t0 = performance.now();
+    const finish = (how) => { log.textContent = `[${how}] 切换 → 会话 ${"ABC"[focus]}：尺寸写入 ${Math.round(performance.now() - t0)}ms（随后注入 400ms 冻结）`; switching = false; };
+    if (mode === "B" && document.startViewTransition) {
+      const vt = document.startViewTransition(() => { applyLayout(); freeze(400); });
+      vt.finished.finally(() => finish("B·ViewTransition"));
+    } else {
+      applyLayout();          // 过渡开始（主线程驱动）
+      freeze(400);            // 冻结正落在 320ms 过渡中段 → 动画卡死在半途
+      finish("A·布局过渡");
+    }
+  }
+
+  btnA.onclick = () => { mode = "A"; stage.className = "stage modeA"; btnA.classList.add("on"); btnB.classList.remove("on"); log.textContent = "模式 A：布局属性过渡（主线程驱动）。"; };
+  btnB.onclick = () => { mode = "B"; stage.className = "stage modeB"; btnB.classList.add("on"); btnA.classList.remove("on"); log.textContent = "模式 B：View Transitions（合成器线程）。"; };
+  btnSwitch.onclick = doSwitch;
+  btnAuto.onclick = () => {
+    if (autoTimer) { clearInterval(autoTimer); autoTimer = null; btnAuto.textContent = "自动轮播"; btnAuto.classList.remove("on"); return; }
+    btnAuto.textContent = "停止轮播"; btnAuto.classList.add("on");
+    autoTimer = setInterval(doSwitch, 1500);
+    doSwitch();
+  };
+})();
+</script>
+</body>
+</html>

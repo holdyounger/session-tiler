@@ -1,3 +1,4 @@
+import { layerOff, profSpan } from "./prof.js";
 /* ------------------------------------------------------------------ */
 /* 会话身份 Icon（方案 A：标题哈希色 + 字形 tile · 压缩态识别锚点）      */
 /* 规格：Docs/session-icon-proposal.md v1.0 §5.3–5.7                   */
@@ -105,7 +106,7 @@ export function startListBadgeLayer(doc) {
     doc.head.append(styleEl);
     let entries = [];
     let raf = 0;
-    const decorate = () => {
+    const decorateInner = () => {
         raf = 0;
         const byKey = new Map(entries.map((e) => [e.key, e]));
         doc.querySelectorAll(ROW_SEL).forEach((row) => {
@@ -137,6 +138,7 @@ export function startListBadgeLayer(doc) {
                 b.remove();
         });
     };
+    const decorate = () => profSpan("listBadge", decorateInner);
     const schedule = () => {
         if (raf)
             return;
@@ -166,6 +168,11 @@ export function startListBadgeLayer(doc) {
 /** 渲染：双元素（字形药丸=类别 + 序号方块=个体身份/热键位）；独立签名 hue:glyph:seq 幂等，
  *  签名不变零 DOM 写入；tier 尺寸/撞位隐藏由 CSS class 承载，永不在此写（§5.6，demo renderIcon 同构）。 */
 export function renderIcon(sink, s, fallbackTitle, seq = "") {
+    if (layerOff("disableIcon"))
+        return; // prof: A/B 关层——icon 装饰器零写入
+    profSpan("renderIcon", () => renderIconInner(sink, s, fallbackTitle, seq));
+}
+function renderIconInner(sink, s, fallbackTitle, seq = "") {
     const { hue, glyph } = identOf(s, fallbackTitle);
     const sig = hue + ":" + glyph + ":" + seq;
     if (sink.lastIconSig === sig)

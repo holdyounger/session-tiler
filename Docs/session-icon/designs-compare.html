@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-design="both">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session-Icon 设计对比 · v1 单元素 tile vs v2 双元素</title>
+<style>
+:root { --bg:#121418; --panel:#1b1e24; --panel2:#22262e; --text:#e4e6ea; --muted:#9aa0aa; --faint:#5c636e; --border:#2a2f38; --accent:#4f8cff; }
+[data-theme="light"] { --bg:#f2f3f6; --panel:#fff; --text:#242933; --muted:#5c636e; --faint:#9aa0aa; --border:#d9dce2; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; padding: 24px 32px 60px; }
+h1 { font-size: 1.15em; margin: 0 0 4px; }
+.sub { color: var(--muted); font-size: .85em; }
+h2 { font-size: .95em; margin: 24px 0 10px; color: var(--muted); }
+table { border-collapse: collapse; width: 100%; background: var(--panel); border-radius: 10px; overflow: hidden; font-size: .88em; margin: 12px 0; }
+th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+.controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 14px 0; }
+.vswitch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; }
+.vbtn { border: none; background: transparent; padding: 4px 10px; border-radius: 6px; font-size: .82em; color: var(--muted); cursor: pointer; }
+.vbtn.on { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
+.theme-btn { margin-left: auto; }
+.board { display: flex; gap: 14px; margin-top: 16px; flex-wrap: wrap; }
+.col { flex: 1; min-width: 320px; background: var(--panel); border-radius: 12px; padding: 16px 18px; }
+.col h3 { margin: 0 0 12px; font-size: .9em; color: var(--muted); }
+.col.v1 h3 b { color: #7cc47f; } .col.v2 h3 b { color: #7aa7ff; }
+.pane { background: color-mix(in srgb, var(--text) 4%, transparent); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 14px; }
+.phead { display: flex; align-items: center; gap: 7px; padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--panel2); }
+.phead .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #7f7f7f80; }
+.phead .dot.work { background: #4caf50; }
+.pname { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .84em; }
+.phead .hk { font-family: ui-monospace, Consolas, monospace; font-size: 9px; color: var(--faint); background: color-mix(in srgb, var(--text) 8%, transparent); padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+.phead .tm { font-size: .75em; opacity: .55; white-space: nowrap; }
+.pbody { padding: 10px; font-size: .8em; color: var(--muted); opacity: .8; }
+.tier-tag { display: inline-block; font-size: .7em; color: var(--faint); margin-left: 6px; }
+/* ================= v1 单元素 tile 设计（backup/session-icon-pre-rebase）================= */
+.v1-scope .st-pm-ico { --st-ico-h: 215; --st-ico-bg-s: 52%; --st-ico-bg-l: 24%; --st-ico-fg-s: 78%; --st-ico-fg-l: 80%; flex: none; width: 16px; height: 16px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600; line-height: 1; letter-spacing: -0.02em; user-select: none; background: hsl(var(--st-ico-h) var(--st-ico-bg-s) var(--st-ico-bg-l)); color: hsl(var(--st-ico-h) var(--st-ico-fg-s) var(--st-ico-fg-l)); }
+.v1-scope .st-pm-ico[data-len="2"] { font-size: 8px; }
+.v1-scope .st-pmask.st-tier0 .st-pm-ico { width: 14px; height: 14px; font-size: 9px; }
+.v1-scope .st-pmask.st-tier0 .st-pm-ico[data-len="2"] { font-size: 7.5px; }
+.v1-scope .st-pmask.st-tier2 .st-pm-ico { width: 18px; height: 18px; border-radius: 5px; font-size: 11px; }
+.v1-scope .st-pmask.st-tier2 .st-pm-ico[data-len="2"] { font-size: 8.5px; }
+.v1-scope [data-theme-mode="light"] .st-pm-ico, html[data-theme="light"] .v1-scope .st-pm-ico { --st-ico-bg-s: 62%; --st-ico-bg-l: 90%; --st-ico-fg-s: 68%; --st-ico-fg-l: 34%; }
+/* ================= v2 双元素设计（main 当前）================= */
+.v2-scope .st-pm-ico { --st-ico-h: 215; --st-ico-bg-s: 52%; --st-ico-bg-l: 24%; --st-ico-fg-s: 78%; --st-ico-fg-l: 80%; flex: none; display: inline-flex; align-items: center; gap: 4px; line-height: 1; user-select: none; }
+.v2-scope .st-ico-glyph { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; box-sizing: border-box; font-size: 10px; font-weight: 600; letter-spacing: -0.02em; background: hsl(var(--st-ico-h) var(--st-ico-bg-s) var(--st-ico-bg-l)); color: hsl(var(--st-ico-h) var(--st-ico-fg-s) var(--st-ico-fg-l)); }
+.v2-scope .st-ico-num { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; font-weight: 600; background: hsl(var(--st-ico-h) var(--st-ico-bg-s) var(--st-ico-bg-l)); color: hsl(var(--st-ico-h) var(--st-ico-fg-s) var(--st-ico-fg-l)); }
+.v2-scope .st-pmask.st-tier0 .st-ico-glyph { height: 14px; min-width: 14px; font-size: 8px; padding: 0 3px; }
+.v2-scope .st-pmask.st-tier0 .st-ico-num { height: 14px; min-width: 14px; font-size: 9px; padding: 0 2px; }
+.v2-scope .st-pmask.st-tier2 .st-ico-glyph { height: 18px; min-width: 18px; font-size: 11px; }
+.v2-scope .st-pmask.st-tier2 .st-ico-num { height: 18px; min-width: 18px; font-size: 11px; }
+.v2-scope .st-pmask.st-rich .st-ico-num, .v2-scope .st-pmask.st-richv .st-ico-num { display: none; }
+html[data-theme="light"] .v2-scope .st-pm-ico { --st-ico-bg-s: 62%; --st-ico-bg-l: 90%; --st-ico-fg-s: 68%; --st-ico-fg-l: 34%; }
+.st-pmask { position: relative; }
+</style>
+</head>
+<body>
+<h1>Session-Icon 设计对比 · 版本归档</h1>
+<div class="sub">同一组会话在两种 icon 设计下的蒙版头行渲染 · 归档目录 Docs/session-icon/ · 2026-12-07</div>
+
+<div class="controls">
+  <div class="vswitch" role="group" aria-label="蒙版档位">
+    <button class="vbtn on" data-tier="" aria-pressed="true">tier1 标准 16px</button>
+    <button class="vbtn" data-tier="tier0" aria-pressed="false">tier0 紧凑 14px</button>
+    <button class="vbtn" data-tier="tier2" aria-pressed="false">tier2 大格 18px</button>
+  </div>
+  <div class="vswitch" role="group" aria-label="主题">
+    <button class="vbtn on" data-th="dark" aria-pressed="true">深色</button>
+    <button class="vbtn" data-th="light" aria-pressed="false">浅色</button>
+  </div>
+</div>
+
+<h2>并排对比（同一组会话 · 同一档位）</h2>
+<div class="board">
+  <div class="col v1 v1-scope">
+    <h3><b>v1 · 单元素 tile</b>（backup/session-icon-pre-rebase 设计）</h3>
+    <div id="v1panes"></div>
+  </div>
+  <div class="col v2 v2-scope">
+    <h3><b>v2 · 双元素</b>（main 当前设计：字形药丸 + 序号方块）</h3>
+    <div id="v2panes"></div>
+  </div>
+</div>
+
+<h2>设计取舍对比</h2>
+<table>
+  <tr><th>维度</th><th>v1 单元素 tile</th><th>v2 双元素（glyph 药丸 + 序号方块）</th></tr>
+  <tr><td>信息承载</td><td>会话首字/双字（类别识别）——序号仅 data-len 隐含</td><td>字形药丸（类别）+ 序号方块（个体身份 + Ctrl+Alt+N 热键位）</td></tr>
+  <tr><td>视觉紧凑度</td><td>单 tile（16×16），无撞位问题</td><td>双元素占宽（药丸+方块 gap 4px）；richv 档撞位避让隐藏序号</td></tr>
+  <tr><td>身份着色</td><td>tile 整体 hue 底色 + hue 字色</td><td>药丸/方块各自 hue 底色 + hue 字色（同 session 恒色）</td></tr>
+  <tr><td>窄窗格（richv 竖条）</td><td>tile 完整保留（你反馈缺失的序号在此设计下天然存在）</td><td>序号被撞位避让隐藏（只剩字形药丸）</td></tr>
+  <tr><td>落插件改动量</td><td>替换 ICON_CSS + renderIcon（backup 分支实现现成可 cherry-pick）</td><td>已是 main 现状，零改动</td></tr>
+</table>
+
+<div class="note" style="color:var(--muted);font-size:.85em;margin-top:16px;line-height:1.7">
+归档说明：本页为 session-icon 两个设计方向的最终效果对比（v1 = backup/session-icon-pre-rebase 分支的单元素 tile 设计；v2 = main 当前双元素设计）。数据为模拟会话（真实 sessionKey 哈希 hue + 标题 glyph）。方向确认后：选 v1 → cherry-pick backup 分支 icon 实现；选 v2 → main 已是；混合（如 v2 主体 + 窄条 fallback v1）→ 需求细化后实现。
+</div>
+
+<script>
+"use strict";
+const sessions = [
+  { key: "agent:main:dashboard:0a501e0d", name: "session-tiler 蒙版热度百分比进度来源", hotkey: "Ctrl+Alt+1", time: "刚刚", work: true },
+  { key: "agent:main:dashboard:28f2763a", name: "查看 GitHub 仓库 session-tiler", hotkey: "Ctrl+Alt+2", time: "2 分钟前" },
+  { key: "agent:main:dashboard:dd617c2c", name: "模型识别有误", hotkey: "Ctrl+Alt+3", time: "1 小时前" },
+  { key: "agent:main:dashboard:bd5cf2c9", name: "同步 Typora 主题到 Obsidian 项目", hotkey: "", time: "2 小时前" },
+  { key: "agent:main:dashboard:96145ab1", name: "按 Doxygen 规范添加注释", hotkey: "", time: "5 小时前" },
+];
+function fnv1a(str) { let h = 2166136261 >>> 0; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h >>> 0; }
+function remapHue(h) { const bands = [[0, 20], [40, 20], [120, 20]]; for (const [c, half] of bands) { let d = Math.abs(h - c); d = Math.min(d, 360 - d); if (d < half) { const cw = h < c || h - c > 180 ? c - half : c + half; h = ((cw % 360) + 360) % 360; } } return h; }
+function glyphOf(src) { const m = src.match(/[\p{L}\p{N}]/gu); if (!m) return "S"; const HAN = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u; if (HAN.test(m[0])) return m[0]; return m.length >= 2 && !HAN.test(m[1]) ? (m[0] + m[1]).toUpperCase() : m[0].toUpperCase(); }
+function identOf(s) { const hueSrc = (s.key || s.name).trim(); const glyphSrc = s.name.trim(); return { hue: hueSrc ? remapHue(fnv1a(hueSrc) % 360) : 215, glyph: glyphOf(glyphSrc) }; }
+
+function renderPanes(containerId, design) {
+  const box = document.getElementById(containerId);
+  box.textContent = "";
+  sessions.forEach((s, idx) => {
+    const { hue, glyph } = identOf(s);
+    const tier = document.documentElement.dataset.tier || "";
+    const pane = document.createElement("div");
+    pane.className = "pane st-pmask" + (tier ? " " + tier : "");
+    pane.dataset.session = s.key;
+    const richv = tier === "" && false;
+    let icoHtml;
+    if (design === "v1") {
+      icoHtml = `<span class="st-pm-ico" style="--st-ico-h:${hue}" data-len="${glyph.length > 1 ? 2 : 1}">${glyph}</span>`;
+    } else {
+      icoHtml = `<span class="st-pm-ico" style="--st-ico-h:${hue}"><span class="st-ico-glyph">${glyph}</span><span class="st-ico-num">${idx + 1}</span></span>`;
+    }
+    pane.innerHTML = `<div class="phead"><span class="dot${s.work ? " work" : ""}"></span>${icoHtml}<span class="pname">${s.name}</span>${s.hotkey ? `<span class="hk">${s.hotkey}</span>` : ""}<span class="tm">${s.time}</span></div><div class="pbody">窗格内容预览（非活动窗格蒙版头行：状态点 → 身份 icon → 会话名 → 热键 → 时间）</div>`;
+    box.append(pane);
+  });
+}
+function renderAll() { renderPanes("v1panes", "v1"); renderPanes("v2panes", "v2"); }
+document.querySelectorAll("[data-tier]").forEach(b => { b.onclick = () => { document.documentElement.dataset.tier = b.dataset.tier; document.querySelectorAll("[data-tier]").forEach(x => x.classList.toggle("on", x === b)); renderAll(); }; });
+document.querySelectorAll("[data-th]").forEach(b => { b.onclick = () => { document.documentElement.dataset.theme = b.dataset.th; document.querySelectorAll("[data-th]").forEach(x => x.classList.toggle("on", x === b)); }; });
+document.documentElement.dataset.tier = "";
+renderAll();
+</script>
+</body>
+</html>

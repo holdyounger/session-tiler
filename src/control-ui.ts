@@ -45,6 +45,7 @@ type Prefs = {
   autoDock: boolean; // 自动副屏：running 会话自动进 dock
   keepFocusFront: boolean; // 正在输入的会话保持主位
   layout: LayoutMode; // 平铺台卡片密度风格
+  hudCollapsed: boolean; // HUD 侧栏折叠态（防右下角遮挡，REQ-20261211 体检 D 包）
 };
 
 const PREFS_KEY = "session-tiler.prefs.v1";
@@ -56,6 +57,7 @@ const DEFAULT_PREFS: Prefs = {
   autoDock: true,
   keepFocusFront: true,
   layout: "balance",
+  hudCollapsed: false,
 };
 
 /** R1（DEF-02/DEF-05）：prefs 运行时校验——布尔强制转换 + layout 枚举白名单，非对象整体回退。 */
@@ -74,6 +76,7 @@ function sanitizePrefs(raw: unknown): Prefs {
     autoDock: bool(r.autoDock, DEFAULT_PREFS.autoDock),
     keepFocusFront: bool(r.keepFocusFront, DEFAULT_PREFS.keepFocusFront),
     layout,
+    hudCollapsed: bool(r.hudCollapsed, DEFAULT_PREFS.hudCollapsed),
   };
 }
 
@@ -406,6 +409,11 @@ function mountTilerPage(
   head.className = "st-page-head";
   const h1 = document.createElement("h1");
   h1.textContent = "平铺台";
+  /* REQ-20261211 小M：页头右上角常驻插件版本号（构建自提升链路，验收版本唯一化）。 */
+  const verEl = document.createElement("span");
+  verEl.className = "st-page-ver";
+  verEl.textContent = `v${VERSION}`;
+  verEl.title = "session-tiler 插件版本（构建自提升）";
   const desc = document.createElement("p");
   desc.className = "st-desc";
   desc.textContent = "按优先级自动伸展：工作中 > 输入中 > 已钉选 > 最近活跃。点击卡片切主位，副屏按钮放入 dock。";
@@ -489,7 +497,7 @@ function mountTilerPage(
     syncAnim();
   };
   tools.append(autoBtn, layoutBtn, animBtn);
-  head.append(h1, desc, styleRow, tools);
+  head.append(h1, verEl, desc, styleRow, tools);
 
   const grid = document.createElement("div");
   grid.className = "st-mosaic";
@@ -611,6 +619,11 @@ function mountSessionWall(
     schedule();
   };
   bar.append(sumEl, modeSel);
+  const verEl = document.createElement("span");
+  verEl.className = "st-wall-ver";
+  verEl.textContent = `v${VERSION}`;
+  verEl.title = "session-tiler 插件版本（构建时自动自提升）";
+  bar.append(verEl);
 
   const rowsEl = document.createElement("div");
   rowsEl.className = "st-wall-rows";
@@ -618,7 +631,10 @@ function mountSessionWall(
   rowA.className = "st-wall-row";
   const rowB = document.createElement("div");
   rowB.className = "st-wall-row hidden";
-  rowsEl.append(rowA, rowB);
+  const emptyEl = document.createElement("div");
+  emptyEl.className = "st-wall-empty hidden";
+  emptyEl.textContent = "暂无可平铺的会话——去 Control UI 新建会话后自动上墙";
+  rowsEl.append(rowA, rowB, emptyEl);
   el.append(bar, rowsEl);
 
   const paneMap = new Map<string, {
@@ -648,6 +664,16 @@ function mountSessionWall(
     if (existing) return existing;
     const pane = document.createElement("div");
     pane.className = "st-pane";
+    pane.tabIndex = 0;
+    pane.setAttribute("role", "button");
+    pane.setAttribute("aria-label", `选择会话 ${sessionTitle(s)}`);
+    pane.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        wallFocusKey = s.key;
+        schedule();
+      }
+    });
     const head = document.createElement("div");
     head.className = "st-pane-head";
     const dot = document.createElement("span");
@@ -733,6 +759,7 @@ function mountSessionWall(
           ]
         : [[rowA, list, shares]];
     rowB.classList.toggle("hidden", mode !== "dual");
+    emptyEl.classList.toggle("hidden", list.length > 0);
     groups.forEach(([containerEl, group]) => group.forEach((s) => ensurePane(s)));
 
     let anyDeferred = false;
@@ -834,6 +861,10 @@ function mountHud(
 
   const head = document.createElement("div");
   head.className = "st-hud-head";
+  head.tabIndex = 0;
+  head.setAttribute("role", "button");
+  head.setAttribute("aria-expanded", String(!state.prefs.hudCollapsed));
+  head.title = "点击折叠/展开 HUD（防右下角遮挡）";
   const label = document.createElement("span");
   label.textContent = "优先级队列";
   const autoBtn = document.createElement("button");
@@ -843,10 +874,27 @@ function mountHud(
     autoBtn.classList.toggle("on", state.prefs.auto);
     autoBtn.title = "自动布局作用于「平铺工作区」表面";
   };
-  autoBtn.onclick = () => {
+  autoBtn.onclick = (e) => {
+    e.stopPropagation();
     state.prefs.auto = !state.prefs.auto;
     saveJson(PREFS_KEY, state.prefs);
     syncAuto();
+  };
+  const syncCollapsed = () => {
+    el.classList.toggle("collapsed", state.prefs.hudCollapsed);
+    head.setAttribute("aria-expanded", String(!state.prefs.hudCollapsed));
+  };
+  const toggleCollapsed = () => {
+    state.prefs.hudCollapsed = !state.prefs.hudCollapsed;
+    saveJson(PREFS_KEY, state.prefs);
+    syncCollapsed();
+  };
+  head.onclick = toggleCollapsed;
+  head.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      toggleCollapsed();
+    }
   };
   head.append(label, autoBtn);
 
@@ -855,6 +903,7 @@ function mountHud(
 
   el.append(head, list);
   syncAuto();
+  syncCollapsed();
 
   const refresh = () => {
     const ranked = rankedSessions(host, getSessions?.()).slice(0, 6);
@@ -863,6 +912,9 @@ function mountHud(
     ranked.forEach((s, i) => {
       const li = document.createElement("li");
       li.className = "st-hud-item";
+      li.tabIndex = 0;
+      li.setAttribute("role", "button");
+      li.setAttribute("aria-label", `打开会话 ${sessionTitle(s)}`);
       if (isBusy(s)) li.classList.add("st-active");
       if (s.key === host.sessions.selectedKey) li.classList.add("st-selected");
       if (s.key === dockKey) li.classList.add("st-docked");
@@ -886,6 +938,12 @@ function mountHud(
         openMain(host, s);
       };
       li.onclick = () => openMain(host, s);
+      li.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openMain(host, s);
+        }
+      };
       li.append(dot, name, shareEl, front);
       list.append(li);
     });

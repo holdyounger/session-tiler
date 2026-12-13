@@ -21,9 +21,9 @@
     "onStartup": true
   },
   "controlUi": {
-    "entry": "dist/control-ui/f2b5c19a98725f86a4d4bf2512534bdc8f090c65947eb0098b67b10831b2f014/index.js",
+    "entry": "dist/control-ui/d60221c86512fea1b5f5a8158e8ddacd239c7f5a363343f75c6a3d7d63388890/index.js",
     "styles": [
-      "dist/control-ui/f2b5c19a98725f86a4d4bf2512534bdc8f090c65947eb0098b67b10831b2f014/index.css"
+      "dist/control-ui/d60221c86512fea1b5f5a8158e8ddacd239c7f5a363343f75c6a3d7d63388890/index.css"
     ]
   },
   "contracts": {

@@ -1658,6 +1658,37 @@ const ST_RICHV_XL_H = 500;
 /* askyou 防抖（REQ-20261208）：连续 ≥2 tick 命中才置 askyou；窗格移除时同步清理 */
 const askRuntime = new Map<HTMLElement, number>();
 
+/** 单窗格批量采集结果：几何 + 标题 + 激活态 + 精确匹配的 session key。
+ *  第五刀（REQ-20261212）：一次遍历同时采全部读项，供 maskTick 与空间槽位共用，消除双批 gBCR。 */
+export type PaneFrame = {
+  el: HTMLElement;
+  r: DOMRect;
+  title: string;
+  active: boolean;
+  area: number;
+  key: string | null;
+};
+
+/** 批量采集窗格几何/标题/激活态/key——每格恰好一次 gBCR + 一次 querySelector。
+ *  修法唯一：maskTick 原本先 spatialSlots(host)（每格 gBCR）再 frame=panes.map（每格 gBCR），
+ *  同样几何一 tick 读两遍。抽出本函数后两路共用一份 frame。 */
+export function collectPaneFrames(host: ControlUiHost, panes: HTMLElement[]): PaneFrame[] {
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  return panes.map((el) => {
+    const r = el.getBoundingClientRect();
+    const s = matchPaneSession(host, el); // 即时精确匹配（与旧 spatialSlots 同源，保语义）
+    return {
+      el,
+      r,
+      title: paneSessionTitle(el),
+      active: el.classList.contains("chat-split-view__cell--active"),
+      area: Math.min(Math.max((r.width * r.height) / (vw * vh), 0.01), 0.95),
+      key: s?.key ?? null,
+    };
+  });
+}
+
 function maskTick(host: ControlUiHost): void {
   profSpan("maskTick", () => maskTickInner(host));
 }
@@ -1667,27 +1698,14 @@ function maskTickInner(host: ControlUiHost): void {
   if (!layer) return;
   refreshSubBusyShared(host); // REQ-20261210：双 tick 共享（400ms 节流窗，砍重复全量扫描）
   const seen = new Set<HTMLElement>();
-  const slots = spatialSlots(host); // REQ-20261207：每轮 tick 算一次空间编号（500ms 跟随布局变化）
   const panes = findChatPanes();
   /* P1 塌缩修复（2026-12-07）：每轮一次批量决策（粘滞绑定 + 同 tick 去重），
      中间态风暴期间粘滞保持 → 蒙版显示不塌缩；精确匹配路径行为零变化 */
   const assigned = assignSessions(host, panes);
-  /* REQ-20261210 卡顿治理第二刀：批量读后批量写（消除 layout thrashing）。
-     原实现每窗格读两次 getBoundingClientRect（下方 rect + r），中间夹建 mask 的 DOM 写入与
-     detectAskSignal 子树查询——切换重排时形成"读→写→读"强制回流（实测 gBCR 1174）。
-     改：进入循环前一次性批量采集全部几何/标题，循环内只读缓存、不再触碰布局读取 API。 */
-  const vw = window.innerWidth || 1280;
-  const vh = window.innerHeight || 720;
-  const frame = panes.map((el) => {
-    const r = el.getBoundingClientRect();
-    return {
-      el,
-      r,
-      title: paneSessionTitle(el),
-      active: el.classList.contains("chat-split-view__cell--active"),
-      area: Math.min(Math.max((r.width * r.height) / (vw * vh), 0.01), 0.95),
-    };
-  });
+  /* 第五刀：一次性批量采集（几何/标题/active/key），空间槽位与蒙版共用同一批——
+     取消原 spatialSlots(host) 的第二批 gBCR（实测 3 窗格 14 次 → 3 次）。 */
+  const frame = collectPaneFrames(host, panes);
+  const slots = spatialSlotsFromFrames(frame); // REQ-20261207 空间编号，改从已采 frame 算，零额外 gBCR
   for (let pi = 0; pi < frame.length; pi++) {
     const { el, r, title, active: nativeActive, area } = frame[pi];
     seen.add(el);
@@ -1926,6 +1944,14 @@ function spatialSlots(host: ControlUiHost): HotkeySlot[] {
     const r = el.getBoundingClientRect();
     return [{ key: s.key, el, left: r.left, top: r.top }];
   });
+  return spatialOrder(items);
+}
+
+/** 第五刀：从已批量采集的 PaneFrame 直接算空间槽位——零 gBCR、零重复 querySelector。
+ *  语义与 spatialSlots(host) 完全一致（同一 matchPaneSession key + 同一 spatialOrder）；
+ *  仅供 maskTick 热路径复用，hotkey 按键路径仍走原 spatialSlots(host)（低频、行为不变）。 */
+export function spatialSlotsFromFrames(frames: readonly PaneFrame[]): HotkeySlot[] {
+  const items = frames.flatMap((f) => (f.key ? [{ key: f.key, el: f.el, left: f.r.left, top: f.r.top }] : []));
   return spatialOrder(items);
 }
 

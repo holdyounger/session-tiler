@@ -168,6 +168,41 @@ const state: TilerState = {
   lastAutoTarget: null,
 };
 
+/* ---- 窗格自适应开关（平铺台配置项，REQ-20261214）----
+   关闭范围：列宽自动分配（widthApply 的 inline width/flex/minWidth）+ 格高自动调衡
+   （balanceTick 的 --st-grow/--st-minh + st-balance-on 过渡 class）。蒙版层不在范围内——
+   状态提示（工作中/等待/askyou）保留。关闭时主动清除已写入的 inline，否则旧宽度/旧 grow 会卡住。
+   独立 localStorage key（与 BAL_KEY/MASK_KEY/MASK_ANIM_KEY 同惯例）：不污染 prefs 四字段契约
+   （QA 基线 suite-b B-02 冻结该契约为四字段白名单）。 */
+type PaneTunePrefs = { enabled: boolean };
+const PANE_TUNE_KEY = "session-tiler.pane-autotune.v1";
+export function paneAutoTuneEnabled(): boolean {
+  return loadJson<PaneTunePrefs>(PANE_TUNE_KEY, { enabled: true }).enabled;
+}
+
+/** 清除插件写入宿主 DOM 的自动调整样式，交还原生 flex 布局。关闭开关时调用一次。 */
+function clearPaneAutoTuneStyles(): void {
+  for (const col of document.querySelectorAll<HTMLElement>(".chat-split-view__column")) {
+    col.style.width = "";
+    col.style.flex = "";
+    col.style.minWidth = "";
+  }
+  for (const cell of document.querySelectorAll<HTMLElement>(".chat-split-view__cell")) {
+    cell.style.removeProperty("--st-grow");
+    cell.style.removeProperty("--st-minh");
+  }
+  for (const v of document.querySelectorAll<HTMLElement>(".chat-split-view")) {
+    v.classList.remove("st-balance-on");
+  }
+  // 手动态快照 inline 一并剥离，避免关闭后残留旧 flexGrow
+  stripManualFlex();
+}
+
+export function setPaneAutoTune(enabled: boolean): void {
+  saveJson(PANE_TUNE_KEY, { enabled } satisfies PaneTunePrefs);
+  if (!enabled) clearPaneAutoTuneStyles();
+}
+
 function isActive(s: ControlUiSession): boolean {
   return s.hasActiveRun === true || s.status === "running" || s.status === "queued";
 }
@@ -496,7 +531,22 @@ function mountTilerPage(
     applyMaskAnim();
     syncAnim();
   };
-  tools.append(autoBtn, layoutBtn, animBtn);
+  /* REQ-20261214 小M：窗格自适应开关——关闭后切 session 时窗格列宽/格高不再自动调整（尺寸锁定），
+     蒙版状态提示保留。即时生效：无需刷新。 */
+  const tuneBtn = document.createElement("button");
+  tuneBtn.className = "st-toggle";
+  const syncTune = () => {
+    const on = paneAutoTuneEnabled();
+    tuneBtn.textContent = on ? "窗格自适应：开" : "窗格自适应：关";
+    tuneBtn.classList.toggle("on", on);
+    tuneBtn.title = "关闭后切会话时窗格尺寸不再自动调整（列宽/格高锁定）；蒙版状态提示保留，手动拖拽仍可用";
+  };
+  tuneBtn.onclick = () => {
+    setPaneAutoTune(!paneAutoTuneEnabled());
+    syncTune();
+    host.ui.invalidate(); // 触发一次重绘，让宿主原生 flex 布局立即接管
+  };
+  tools.append(autoBtn, layoutBtn, animBtn, tuneBtn);
   head.append(h1, verEl, desc, styleRow, tools);
 
   const grid = document.createElement("div");
@@ -510,6 +560,7 @@ function mountTilerPage(
   container.append(root);
   syncTools();
   syncAnim();
+  syncTune();
 
   // 密度自适应：侧边栏窄容器（~400px）自动切紧凑单列，主内容区保持马赛克网格
   const applyDensity = () => {
@@ -1096,6 +1147,15 @@ function mountSplitLayoutManager(scope: HTMLElement, host?: ControlUiHost): { di
   };
   const apply = () => {
     if (layerOff("disableWidth")) return;
+    /* REQ-20261214 窗格自适应开关：关闭时不再写入列宽，并清掉可能残留的 inline（含开关切到关之前批次） */
+    if (!paneAutoTuneEnabled()) {
+      for (const c of scope.querySelectorAll<HTMLElement>(".chat-split-view__column")) {
+        c.style.width = "";
+        c.style.flex = "";
+        c.style.minWidth = "";
+      }
+      return;
+    }
     profSpan("widthApply", applyInner);
   };
 
@@ -1942,7 +2002,9 @@ export function balanceTick(host: ControlUiHost): void {
 }
 
 function balanceTickInner(host: ControlUiHost): void {
-  if (!loadJson<BalancePrefs>(BAL_KEY, { enabled: true }).enabled) {
+  /* REQ-20261214 窗格自适应开关：关闭时不再写 --st-grow/--st-minh，并摘 st-balance-on 交还宿主原生 flex。
+     与 BAL_KEY 隐藏开关同一退出路径（后者为调试用，前者为平铺台可见配置项）。 */
+  if (!paneAutoTuneEnabled() || !loadJson<BalancePrefs>(BAL_KEY, { enabled: true }).enabled) {
     for (const v of document.querySelectorAll<HTMLElement>(".chat-split-view")) v.classList.remove("st-balance-on");
     return;
   }

@@ -2,7 +2,7 @@
   "id": "session-tiler",
   "name": "Session Tiler",
   "description": "Automated multi-session layout (tiling/focus) for the OpenClaw Control UI.",
-  "version": "0.1.13",
+  "version": "0.1.15",
   "categories": [
     "developer-tools"
   ],
@@ -21,9 +21,9 @@
     "onStartup": true
   },
   "controlUi": {
-    "entry": "dist/control-ui/d60221c86512fea1b5f5a8158e8ddacd239c7f5a363343f75c6a3d7d63388890/index.js",
+    "entry": "dist/control-ui/4fcd287165ca5d2a097a3dd047493bccae83d0a35750ce6e5172eccb3101c9de/index.js",
     "styles": [
-      "dist/control-ui/d60221c86512fea1b5f5a8158e8ddacd239c7f5a363343f75c6a3d7d63388890/index.css"
+      "dist/control-ui/4fcd287165ca5d2a097a3dd047493bccae83d0a35750ce6e5172eccb3101c9de/index.css"
     ]
   },
   "contracts": {
